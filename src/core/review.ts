@@ -29,19 +29,16 @@ export class ReviewState {
   readonly #storage: ReviewStorage | null;
   readonly #units = new Map<string, string[]>();
   readonly #reviewed = new Map<string, Set<string>>();
+  #lastStored: string | null = null;
 
   constructor(changeSet: ChangeSet, storage: ReviewStorage | null = null) {
     this.#changeSet = changeSet;
     this.#storage = storage;
-    const stored = this.#read();
     for (const file of changeSet.files) {
-      const units = reviewUnits(file, changeSet.headSha);
-      const saved = stored[file.path];
-      const known = Array.isArray(saved) ? saved : [];
-      this.#units.set(file.path, units);
-      // After a push only unchanged hunks keep their fingerprint, so changed ones reopen here.
-      this.#reviewed.set(file.path, new Set(units.filter((unit) => known.includes(unit))));
+      this.#units.set(file.path, reviewUnits(file, changeSet.headSha));
+      this.#reviewed.set(file.path, new Set());
     }
+    this.#loadStored();
   }
 
   unitCount(path: string): number {
@@ -64,6 +61,7 @@ export class ReviewState {
   setReviewed(path: string, index: number, reviewed: boolean): void {
     const unit = this.#units.get(path)?.[index];
     if (unit === undefined) return;
+    this.#loadStored();
     if (reviewed) this.#reviewed.get(path)!.add(unit);
     else this.#reviewed.get(path)!.delete(unit);
     this.#write();
@@ -72,6 +70,7 @@ export class ReviewState {
   setFileReviewed(path: string, reviewed: boolean): void {
     const units = this.#units.get(path);
     if (!units) return;
+    this.#loadStored();
     this.#reviewed.set(path, new Set(reviewed ? units : []));
     this.#write();
   }
@@ -91,13 +90,24 @@ export class ReviewState {
     return `pr-palace:review:v1:${this.#changeSet.id}`;
   }
 
-  #read(): Record<string, unknown> {
+  /**
+   * Picks up progress saved by another tab, so that writing does not erase it. If nothing new
+   * was stored, the state in memory stays, because it may be ahead when storage is full.
+   */
+  #loadStored(): void {
     try {
-      const stored = JSON.parse(this.#storage?.getItem(this.#key) ?? 'null') as unknown;
-      const reviewed = (stored as { reviewed?: unknown } | null)?.reviewed;
-      return reviewed && typeof reviewed === 'object' ? (reviewed as Record<string, unknown>) : {};
+      const value = this.#storage?.getItem(this.#key) ?? null;
+      if (value === null || value === this.#lastStored) return;
+      this.#lastStored = value;
+      const stored = (JSON.parse(value) as { reviewed?: Record<string, unknown> } | null)?.reviewed;
+      for (const [path, units] of this.#units) {
+        const saved = stored?.[path];
+        const known = Array.isArray(saved) ? saved : [];
+        // After a push only unchanged hunks keep their fingerprint, so changed ones reopen here.
+        this.#reviewed.set(path, new Set(units.filter((unit) => known.includes(unit))));
+      }
     } catch {
-      return {};
+      // Blocked or damaged storage must not stop the review.
     }
   }
 
@@ -105,8 +115,10 @@ export class ReviewState {
     const reviewed: StoredReview['reviewed'] = {};
     for (const [path, units] of this.#reviewed) if (units.size > 0) reviewed[path] = [...units];
     try {
-      const value: StoredReview = { headSha: this.#changeSet.headSha, reviewed };
-      this.#storage?.setItem(this.#key, JSON.stringify(value));
+      const review: StoredReview = { headSha: this.#changeSet.headSha, reviewed };
+      const value = JSON.stringify(review);
+      this.#storage?.setItem(this.#key, value);
+      this.#lastStored = value;
     } catch {
       // Storage can be full or blocked; the review still works for this page view.
     }

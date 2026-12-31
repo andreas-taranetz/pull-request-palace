@@ -65,6 +65,22 @@ describe('ReviewState', () => {
     expect(after.isFileReviewed('logo.png')).toBe(false);
   });
 
+  it('keeps progress saved by another tab', () => {
+    const storage = memoryStorage();
+    const files = changeSet([file('a.ts', ['1', '2']), file('b.ts')]);
+    const first = new ReviewState(files, storage);
+    const second = new ReviewState(files, storage);
+    first.setReviewed('a.ts', 0, true);
+    second.setFileReviewed('b.ts', true);
+    first.setReviewed('a.ts', 1, true);
+    second.setReviewed('a.ts', 0, false);
+
+    const reopened = new ReviewState(files, storage);
+    expect(reopened.isReviewed('a.ts', 0)).toBe(false);
+    expect(reopened.isReviewed('a.ts', 1)).toBe(true);
+    expect(reopened.isFileReviewed('b.ts')).toBe(true);
+  });
+
   it.each(['not json', 'null', '{"reviewed":{"a.ts":5}}', '{"reviewed":[]}'])(
     'ignores damaged stored data: %s',
     (value) => {
@@ -81,8 +97,9 @@ describe('ReviewState', () => {
         throw new Error('QuotaExceededError');
       },
     };
-    const review = new ReviewState(changeSet([file('a.ts')]), storage);
+    const review = new ReviewState(changeSet([file('a.ts', ['1', '2'])]), storage);
     review.setReviewed('a.ts', 0, true);
+    review.setReviewed('a.ts', 1, true);
     expect(review.isFileReviewed('a.ts')).toBe(true);
   });
 });
