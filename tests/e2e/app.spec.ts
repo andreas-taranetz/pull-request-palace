@@ -126,6 +126,21 @@ test('file and hunk checkboxes stay in sync and survive a reload', async ({ page
   await expect(progress(page)).toHaveText(before!);
 });
 
+test('the checkbox of a hunk that is not selected works on the first click', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile);
+  await openDemo(page);
+  await page.keyboard.press('n');
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 1 of 3');
+  const second = page.getByRole('checkbox', { name: 'Reviewed', exact: true }).nth(1);
+  await second.click();
+  await expect(second).toBeChecked();
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 2 of 3');
+  await expect(progress(page)).toContainText(/^1 of/);
+});
+
 test('generated files start collapsed and open when navigation reaches them', async ({
   page,
   isMobile,
@@ -166,6 +181,17 @@ test('works by touch in portrait and landscape without sideways scrolling', asyn
     expect(overflow).toBe(0);
     await page.getByRole('button', { name: 'Files' }).tap();
     await expect(page.getByRole('button', { name: /worker\.ts/ })).toBeFocused();
+  }
+});
+
+test('every diff line shows a line number on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile);
+  await openDemo(page);
+  await page.getByRole('button', { name: /worker\.ts/ }).tap();
+  for (const kind of ['context', 'addition', 'deletion']) {
+    const numbers = page.locator(`.line--${kind}`).first().locator('.line-number:visible');
+    await expect(numbers).toHaveCount(1);
+    await expect(numbers).toHaveAttribute('data-number', /^\d+$/);
   }
 });
 

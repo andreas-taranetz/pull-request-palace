@@ -80,7 +80,11 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         className: 'hunk',
         tabIndex: -1,
         attrs: { 'aria-label': title },
-        onclick: () => onSelect(index),
+        onclick: (event: MouseEvent) => {
+          // Selecting redraws the checkbox before its change event, which would undo the click.
+          // The change handler selects the hunk itself.
+          if (event.target !== checkbox) onSelect(index);
+        },
       },
       h(
         'header',
