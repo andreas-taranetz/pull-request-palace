@@ -1,0 +1,191 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const openDemo = async (page: Page): Promise<void> => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Save notes offline');
+};
+const currentHunk = (page: Page) => page.locator('.hunk[aria-current]');
+const fileHeading = (page: Page) => page.locator('.file-header h2');
+const progress = (page: Page) => page.locator('.progress-text');
+
+test.beforeEach(({ page }) => {
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+});
+
+test('loads only its own files and sets no cookies', async ({ page, context, baseURL }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+  await openDemo(page);
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.filter((url) => !url.startsWith(baseURL!))).toEqual([]);
+  expect(await context.cookies()).toEqual([]);
+});
+
+test('the whole demo can be reviewed offline', async ({ page, context }) => {
+  await page.goto('./');
+  await page.waitForLoadState('networkidle');
+  await context.setOffline(true);
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  const total = Number(/of (\d+) hunks/.exec((await progress(page).textContent()) ?? '')?.[1]);
+  expect(total).toBeGreaterThan(30);
+  for (let i = 0; i < total; i++) {
+    await page.keyboard.press('x');
+    await page.keyboard.press('j');
+  }
+  await expect(progress(page)).toHaveText(`${total} of ${total} hunks, 26 of 26 files reviewed`);
+  expect(requests).toEqual([]);
+});
+
+test('explains invalid links and recognises valid ones', async ({ page }) => {
+  await page.goto('./');
+  const input = page.getByRole('textbox', { name: 'GitHub pull request' });
+  await input.fill('https://github.com/owner/repo/issues/1');
+  await input.press('Enter');
+  await expect(page.getByRole('status')).toContainText('isn’t a pull request');
+  await expect(input).toBeFocused();
+
+  await input.fill('owner/repo#7');
+  await page.getByRole('button', { name: 'Step inside' }).click();
+  await expect(page.getByRole('status')).toContainText('isn’t built yet');
+  await expect(page.getByRole('link', { name: 'Open it on GitHub' })).toHaveAttribute(
+    'href',
+    'https://github.com/owner/repo/pull/7',
+  );
+});
+
+test('reads share links', async ({ page }) => {
+  await page.goto(`./?pr=${encodeURIComponent('https://github.com/owner/repo/pull/7')}`);
+  await expect(page.getByRole('status')).toContainText('owner/repo#7');
+  await page.goto('./?pr=nonsense');
+  await expect(page.getByRole('status')).toContainText('doesn’t look like a pull request');
+});
+
+test('keyboard shortcuts navigate, check off without advancing, and show help', async ({
+  page,
+}) => {
+  await openDemo(page);
+  const start = await fileHeading(page).textContent();
+  await page.keyboard.press('n');
+  await expect(fileHeading(page)).toHaveText('src/api/client.ts');
+  await page.keyboard.press('j');
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 2 of 3');
+
+  await page.keyboard.press('x');
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 2 of 3');
+  await expect(currentHunk(page).getByRole('checkbox')).toBeChecked();
+  await page.keyboard.press('x');
+  await expect(currentHunk(page).getByRole('checkbox')).not.toBeChecked();
+
+  await page.keyboard.press('k');
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 1 of 3');
+  await page.keyboard.press('p');
+  await expect(fileHeading(page)).toHaveText(start!);
+
+  await page.keyboard.press('x');
+  await page.keyboard.press('u');
+  await expect(currentHunk(page).getByRole('checkbox')).not.toBeChecked();
+
+  await page.keyboard.press('?');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help).toBeVisible();
+  const before = await progress(page).textContent();
+  await page.keyboard.press('x');
+  await expect(progress(page)).toHaveText(before!);
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+});
+
+test('typing in the link field never triggers a shortcut', async ({ page }) => {
+  await openDemo(page);
+  await page.goBack();
+  const input = page.getByRole('textbox', { name: 'GitHub pull request' });
+  await input.pressSequentially('jx?u');
+  await expect(input).toHaveValue('jx?u');
+});
+
+test('file and hunk checkboxes stay in sync and survive a reload', async ({ page }) => {
+  await openDemo(page);
+  await page.keyboard.press('n');
+  const wholeFile = page.getByRole('checkbox', { name: 'File reviewed' });
+  const hunks = page.getByRole('checkbox', { name: 'Reviewed', exact: true });
+  await wholeFile.check();
+  for (const hunk of await hunks.all()) await expect(hunk).toBeChecked();
+  await hunks.first().uncheck();
+  await expect(wholeFile).not.toBeChecked();
+  await hunks.first().check();
+  await expect(wholeFile).toBeChecked();
+
+  const before = await progress(page).textContent();
+  await page.reload();
+  await expect(progress(page)).toHaveText(before!);
+});
+
+test('generated files start collapsed and open when navigation reaches them', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The file list and the diff are separate panes on a phone.');
+  await openDemo(page);
+  const lockfile = page.getByRole('button', { name: /package-lock\.json/ });
+  await expect(lockfile).toBeHidden();
+  for (let i = 0; i < 24; i++) await page.keyboard.press('n');
+  await expect(lockfile).toBeVisible();
+  await expect(lockfile).toHaveAttribute('aria-current', 'true');
+  // Only the panes scroll; the header with the progress bar must stay on screen.
+  await expect(progress(page)).toBeInViewport();
+});
+
+test('works by touch in portrait and landscape without sideways scrolling', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 740, height: 360 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await openDemo(page);
+    await page.getByRole('button', { name: /worker\.ts/ }).tap();
+    await expect(fileHeading(page)).toHaveText('src/sync/worker.ts');
+    await page.getByRole('button', { name: 'Next', exact: true }).tap();
+    await expect(currentHunk(page)).toHaveAccessibleName('Hunk 2 of 4');
+    await page.getByRole('button', { name: 'Mark reviewed' }).tap();
+    await expect(currentHunk(page).getByRole('checkbox')).toBeChecked();
+    await page.getByRole('button', { name: 'Reviewed ✓' }).tap();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+    await page.getByRole('button', { name: 'Files' }).tap();
+    await expect(page.getByRole('button', { name: /worker\.ts/ })).toBeFocused();
+  }
+});
+
+test('can be used with Tab and Enter only', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await page.goto('./');
+  const tabTo = async (name: RegExp) => {
+    const target = page.getByRole('button', { name });
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      if (await target.evaluate((element) => element === document.activeElement)) return;
+    }
+    throw new Error(`Could not reach ${name} with Tab`);
+  };
+  await tabTo(/Try the demo/);
+  await page.keyboard.press('Enter');
+  await tabTo(/Added queue\.ts/);
+  await page.keyboard.press('Enter');
+  await expect(fileHeading(page)).toHaveText('src/sync/queue.ts');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(currentHunk(page).getByRole('checkbox')).toBeChecked();
+});
