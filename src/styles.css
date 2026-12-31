@@ -726,7 +726,9 @@ kbd {
     font-size: 0.75rem;
   }
 
-  .line-number:first-child {
+  /* One column is enough: deleted lines show their old number, all others the new one. */
+  .line:not(.line--deletion) .line-number:first-child,
+  .line--deletion .line-number:nth-child(2) {
     display: none;
   }
 
