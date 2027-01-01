@@ -11,7 +11,10 @@ import type {
 
 /** GitHub addresses a file's diff by the SHA-256 of its path. */
 async function diffUrl(filesUrl: string, path: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+  // Missing when the site is served over plain HTTP.
+  const subtle: SubtleCrypto | undefined = crypto.subtle;
+  if (!subtle) return filesUrl;
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(path));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0'));
   return `${filesUrl}#diff-${hex.join('')}`;
 }

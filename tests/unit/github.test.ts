@@ -77,6 +77,16 @@ describe('GitHub provider', () => {
     );
   });
 
+  it('links to all files where the browser offers no hashing', async () => {
+    vi.stubGlobal('crypto', {});
+    try {
+      const changeSet = await load(server());
+      expect(changeSet.files[3]!.url).toBe('https://github.com/octo-org/uploader/pull/7/files');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('follows pagination and keeps the order', async () => {
     const fetchFn = server({
       '/files': (url) => {
