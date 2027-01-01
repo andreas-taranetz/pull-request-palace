@@ -20,12 +20,13 @@ const webUrl = (url: string | null | undefined): { url?: string } =>
 const mapActor = (user: PullRequestResponse['user']): Actor =>
   user ? { name: user.login, ...webUrl(user.html_url) } : { name: 'ghost' };
 
-/** Comments in pull request templates are instructions to the author, not content. */
+/** HTML comments come from pull request templates. Inside code they are content and stay. */
 const cleanText = (text: string | null): string =>
   (text ?? '')
     .replace(/\r\n/g, '\n')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\n{3,}/g, '\n\n')
+    .replace(/(`{3,}|~{3,}|`)[\s\S]*?\1|<!--[\s\S]*?-->/g, (match) =>
+      match.startsWith('<!--') ? '' : match,
+    )
     .trim();
 
 export function mapPullRequest(

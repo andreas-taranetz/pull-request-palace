@@ -345,6 +345,13 @@ describe('mapThreads', () => {
     expect(threads[0]!.comments[0]!.author.name).toBe('ghost');
   });
 
+  it('hides HTML comments, except in code', () => {
+    const body = 'Use <!-- hidden -->`<!-- a -->`:\r\n```html\r\n<!-- b -->\r\n```';
+    expect(mapThreads([comment(1, { body })])[0]!.comments[0]!.body).toBe(
+      'Use `<!-- a -->`:\n```html\n<!-- b -->\n```',
+    );
+  });
+
   it('drops links that are not web addresses', () => {
     expect(mapThreads([comment(1, { html_url: 'javascript:alert(1)' })])[0]!.url).toBeUndefined();
   });
