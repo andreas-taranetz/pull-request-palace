@@ -34,6 +34,7 @@ test('the whole demo can be reviewed offline', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Try the demo' }).click();
   const total = Number(/of (\d+) hunks/.exec((await progress(page).textContent()) ?? '')?.[1]);
   expect(total).toBeGreaterThan(30);
+  await page.keyboard.press('u');
   for (let i = 0; i < total; i++) {
     await page.keyboard.press('x');
     await page.keyboard.press('j');
@@ -218,6 +219,19 @@ test('marks the hunk on screen after scrolling away from the selected one', asyn
   await expect(
     page.getByRole('checkbox', { name: 'Reviewed', exact: true }).first(),
   ).not.toBeChecked();
+});
+
+test('x opens a hunk hidden behind the file list instead of marking it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await openDemo(page);
+  await page.keyboard.press('x');
+  await expect(currentHunk(page)).toBeInViewport();
+  await expect(progress(page)).toContainText(/^0 of/);
+  await page.keyboard.press('x');
+  await expect(progress(page)).toContainText(/^1 of/);
 });
 
 test('copied code leaves out labels for screen readers', async ({ page, isMobile }) => {

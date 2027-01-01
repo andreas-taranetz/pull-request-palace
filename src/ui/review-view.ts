@@ -137,6 +137,8 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
       case 'previous-file':
         return step(moveFile, -1, 'file');
       case 'toggle-reviewed':
+        // While the file list covers the diff, show the hunk instead of marking it unseen.
+        if (stage.clientHeight === 0) return goTo(position);
         // Never advances: moving on is always a separate, deliberate step.
         return setReviewed(position, !review.isReviewed(position.path, position.hunk));
       case 'first-unreviewed': {
