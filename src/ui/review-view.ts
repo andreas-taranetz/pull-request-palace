@@ -34,7 +34,7 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
   const announcement = h('p', { className: 'announcement', attrs: { role: 'status' } });
   const progressBar = h('progress', { attrs: { 'aria-label': 'Hunks reviewed' } });
   const progressText = h('span', { className: 'progress-text' });
-  const stage = h('main', { className: 'stage' });
+  const stage = h('main', { className: 'stage', onscroll: () => selectHunkInView() });
   const help = createShortcutHelp();
   const fileList = createFileList(groups, review, (path) => {
     if (path !== position.path) return goTo({ path, hunk: 0 });
@@ -97,6 +97,15 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
     update();
     fileList.reveal(next.path);
     diff?.focusHunk(next.hunk);
+  };
+
+  /** The review button and `x` act on the current hunk, so it must never be off screen. */
+  const selectHunkInView = (): void => {
+    if (!diff || stage.clientHeight === 0) return;
+    const hunk = diff.hunkInView(position.hunk, stage.getBoundingClientRect());
+    if (hunk === position.hunk) return;
+    position = { ...position, hunk };
+    update();
   };
 
   const setReviewed = (target: Position, reviewed: boolean): void => {

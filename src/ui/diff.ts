@@ -44,10 +44,15 @@ function createLine(line: DiffLine): HTMLElement {
   );
 }
 
+/** About the height of a hunk header. With less than this on screen, a hunk counts as gone. */
+const MIN_VISIBLE_PX = 48;
+
 export interface FileDiffView {
   element: HTMLElement;
   /** Applies the current review state and marks the current hunk without rebuilding the diff. */
   update(currentHunk: number): void;
+  /** The current hunk while it is on screen, otherwise the hunk that fills most of `viewport`. */
+  hunkInView(currentHunk: number, viewport: DOMRect): number;
   focusHunk(index: number, options?: { scroll: boolean }): void;
 }
 
@@ -102,23 +107,24 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
 
   const sections = file.hunks.length > 0 ? file.hunks.map(createSection) : [createSection(null, 0)];
 
+  const header = h(
+    'header',
+    { className: 'file-header' },
+    h('h2', {}, file.path),
+    h(
+      'p',
+      { className: 'file-meta' },
+      h('span', { className: `status status--${file.status}` }, STATUS_LABELS[file.status]),
+      h('span', { className: 'added' }, `+${file.additions}`),
+      h('span', { className: 'removed' }, `−${file.deletions}`),
+      !!file.previousPath && h('span', {}, 'from ', h('code', {}, file.previousPath)),
+    ),
+    h('label', { className: 'check' }, fileCheckbox, 'File reviewed'),
+  );
   const element = h(
     'article',
     { className: 'file' },
-    h(
-      'header',
-      { className: 'file-header' },
-      h('h2', {}, file.path),
-      h(
-        'p',
-        { className: 'file-meta' },
-        h('span', { className: `status status--${file.status}` }, STATUS_LABELS[file.status]),
-        h('span', { className: 'added' }, `+${file.additions}`),
-        h('span', { className: 'removed' }, `−${file.deletions}`),
-        !!file.previousPath && h('span', {}, 'from ', h('code', {}, file.previousPath)),
-      ),
-      h('label', { className: 'check' }, fileCheckbox, 'File reviewed'),
-    ),
+    header,
     ...sections.map((section) => section.element),
   );
 
@@ -135,6 +141,20 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         if (index === currentHunk) section.element.setAttribute('aria-current', 'true');
         else section.element.removeAttribute('aria-current');
       });
+    },
+    hunkInView(currentHunk, viewport) {
+      // The file header sticks to the top and covers what scrolls beneath it.
+      const top = Math.max(viewport.top, header.getBoundingClientRect().bottom);
+      const visible = sections.map((section) => {
+        const rect = section.element.getBoundingClientRect();
+        return Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, top);
+      });
+      const currentHeight = sections[currentHunk]?.element.offsetHeight ?? 0;
+      if ((visible[currentHunk] ?? 0) >= Math.min(MIN_VISIBLE_PX, currentHeight)) {
+        return currentHunk;
+      }
+      const most = Math.max(...visible);
+      return most > 0 ? visible.indexOf(most) : currentHunk;
     },
     focusHunk(index, { scroll } = { scroll: true }) {
       const section = sections[index]?.element;

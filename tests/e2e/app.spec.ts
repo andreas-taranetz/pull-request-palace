@@ -206,6 +206,20 @@ test('reopening the current file from the list keeps the place in the diff', asy
   expect(await stage.evaluate((element) => element.scrollTop)).toBe(scrolled);
 });
 
+test('marks the hunk on screen after scrolling away from the selected one', async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole('button', { name: /worker\.ts/ }).click();
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 1 of 4');
+  await page.locator('.stage').evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(currentHunk(page)).not.toHaveAccessibleName('Hunk 1 of 4');
+  await page.getByRole('button', { name: 'Mark reviewed' }).click();
+  await expect(currentHunk(page)).toBeInViewport();
+  await expect(currentHunk(page).getByRole('checkbox')).toBeChecked();
+  await expect(
+    page.getByRole('checkbox', { name: 'Reviewed', exact: true }).first(),
+  ).not.toBeChecked();
+});
+
 test('copied code leaves out labels for screen readers', async ({ page, isMobile }) => {
   test.skip(isMobile);
   await openDemo(page);
