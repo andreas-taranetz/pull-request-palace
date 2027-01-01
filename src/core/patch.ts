@@ -16,7 +16,9 @@ const MARKERS = { context: ' ', addition: '+', deletion: '-' } as const;
 function addFingerprints(hunks: Hunk[]): void {
   const seen = new Map<string, number>();
   for (const hunk of hunks) {
-    const text = hunk.lines.map((line) => MARKERS[line.kind] + line.text).join('\n');
+    const text = hunk.lines
+      .map((line) => MARKERS[line.kind] + line.text + (line.noNewlineAtEnd ? '\n\\' : ''))
+      .join('\n');
     const base = `${hash(text)}-${text.length.toString(36)}`;
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
