@@ -496,7 +496,6 @@ progress::-moz-progress-bar {
 
 .hunk {
   margin-top: 1rem;
-  scroll-margin-top: 6rem;
   border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--room);

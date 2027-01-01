@@ -159,7 +159,10 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
     focusHunk(index, { scroll } = { scroll: true }) {
       const section = sections[index]?.element;
       section?.focus({ preventScroll: true });
-      if (scroll) section?.scrollIntoView({ block: 'start' });
+      if (!section || !scroll) return;
+      // The sticky file header is taller when a long path wraps.
+      section.style.scrollMarginTop = `${header.offsetHeight + 16}px`;
+      section.scrollIntoView({ block: 'start' });
     },
   };
 }
