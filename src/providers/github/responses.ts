@@ -22,7 +22,7 @@ export interface PullRequestResponse {
   merged: boolean;
   /** Null for deleted accounts. */
   user: User | null;
-  base: Branch & { repo: { full_name: string } };
+  base: Branch & { repo: { id: number; full_name: string } };
   head: Branch;
   additions: number;
   deletions: number;

@@ -55,7 +55,7 @@ describe('GitHub provider', () => {
     const fetchFn = server();
     const changeSet = await load(fetchFn);
     expect(changeSet).toMatchObject({
-      id: 'github:octo-org/uploader#7',
+      id: 'github:42#7',
       reference: 'octo-org/uploader#7',
       description: 'Uploads gave up after one error.\n\nThey now retry three times.',
       headSha: HEAD_SHA,
@@ -201,6 +201,11 @@ describe('error mapping', () => {
 });
 
 describe('mapPullRequest', () => {
+  it('keeps its ID when the repository is renamed', () => {
+    const base = { ...pull().base, repo: { id: 42, full_name: 'octo-org/new-name' } };
+    expect(mapPullRequest(pull({ base })).id).toBe(mapPullRequest(pull()).id);
+  });
+
   it.each([
     [{}, 'open'],
     [{ draft: true }, 'draft'],

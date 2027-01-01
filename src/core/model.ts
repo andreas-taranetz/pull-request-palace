@@ -90,7 +90,7 @@ export interface Check {
 }
 
 export interface ChangeSet {
-  /** Stable across new pushes and unique across providers, e.g. `github:owner/repo#1`. */
+  /** Stable across new pushes and unique across providers, e.g. `github:<repository id>#1`. */
   id: string;
   /** Human-readable reference, e.g. `owner/repo#1`. */
   reference: string;

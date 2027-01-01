@@ -20,7 +20,7 @@ export const pull = (overrides: Partial<PullRequestResponse> = {}): PullRequestR
   draft: false,
   merged: false,
   user: user('mira-holt'),
-  base: { ref: 'main', sha: 'base', repo: { full_name: 'octo-org/uploader' } },
+  base: { ref: 'main', sha: 'base', repo: { id: 42, full_name: 'octo-org/uploader' } },
   head: { ref: 'retry', sha: HEAD_SHA, repo: { full_name: 'octo-org/uploader' } },
   additions: 10,
   deletions: 4,

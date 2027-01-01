@@ -34,7 +34,8 @@ export function mapPullRequest(
   const reference = `${pull.base.repo.full_name}#${pull.number}`;
   const fromFork = pull.head.repo?.full_name !== pull.base.repo.full_name;
   return {
-    id: `github:${reference}`,
+    // Progress is saved under this ID, and a repository's number survives renames.
+    id: `github:${pull.base.repo.id}#${pull.number}`,
     reference,
     title: pull.title,
     description: cleanText(pull.body),
