@@ -56,8 +56,9 @@ export function createGitHubProvider(
       // The repository may have been renamed, and its current name saves redirects.
       const repository = `/repos/${pull.base.repo.full_name}`;
       const pullPath = `${repository}/pulls/${number}`;
-      const [files, comments, runs] = await Promise.all([
-        api.getAll(`${pullPath}/files`, (page: FileResponse[]) => page, signal),
+      // The diff comes first, so that near the rate limit the extras can't use up its requests.
+      const files = await api.getAll(`${pullPath}/files`, (page: FileResponse[]) => page, signal);
+      const [comments, runs] = await Promise.all([
         optional(
           api.getAll(`${pullPath}/comments`, (page: ReviewCommentResponse[]) => page, signal),
           explain('The access token may not read them.'),

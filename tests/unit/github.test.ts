@@ -114,6 +114,16 @@ describe('GitHub provider', () => {
     expect(changeSet.incomplete?.checks).toContain('fine-grained tokens');
   });
 
+  it('requests comments and checks only once all files are there', async () => {
+    const link = `<${ROOT}/x?per_page=100&page=3>; rel="last"`;
+    const fetchFn = server({ '/files': () => json(files, { link }) });
+    await load(fetchFn);
+    const paths = fetchFn.mock.calls.map(([url]) =>
+      new URL(String(url)).pathname.split('/').at(-1),
+    );
+    expect(paths).toEqual(['7', 'files', 'files', 'files', 'comments', 'check-runs']);
+  });
+
   it('doesn’t blame a token when there is none', async () => {
     const { incomplete } = await load(server({ '/comments': () => failure(404) }));
     expect(incomplete?.threads).not.toContain('token');
