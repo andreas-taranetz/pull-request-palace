@@ -102,8 +102,8 @@ export class ReviewState {
     try {
       const value = this.#storage?.getItem(this.#key) ?? null;
       if (value === null || value === this.#lastStored) return;
-      this.#lastStored = value;
       const stored = (JSON.parse(value) as { reviewed?: Record<string, unknown> } | null)?.reviewed;
+      this.#lastStored = value;
       for (const [path, units] of this.#units) {
         const saved = stored?.[path];
         const known = Array.isArray(saved) ? saved : [];
@@ -115,10 +115,24 @@ export class ReviewState {
     }
   }
 
+  /** Marks for hunks of another revision, which a tab opened before or after a push has saved. */
+  #unknownMarks(): StoredReview['reviewed'] {
+    const stored = JSON.parse(this.#lastStored ?? 'null') as Partial<StoredReview> | null;
+    const unknown: StoredReview['reviewed'] = {};
+    for (const [path, units] of Object.entries(stored?.reviewed ?? {})) {
+      const known = this.#units.get(path) ?? [];
+      const others = Array.isArray(units) ? units.filter((unit) => !known.includes(unit)) : [];
+      if (others.length > 0) unknown[path] = others;
+    }
+    return unknown;
+  }
+
   #write(): void {
-    const reviewed: StoredReview['reviewed'] = {};
-    for (const [path, units] of this.#reviewed) if (units.size > 0) reviewed[path] = [...units];
     try {
+      const reviewed = this.#unknownMarks();
+      for (const [path, units] of this.#reviewed) {
+        if (units.size > 0) reviewed[path] = [...(reviewed[path] ?? []), ...units];
+      }
       const review: StoredReview = { headSha: this.#changeSet.headSha, reviewed };
       const value = JSON.stringify(review);
       this.#storage?.setItem(this.#key, value);

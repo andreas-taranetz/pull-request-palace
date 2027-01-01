@@ -90,6 +90,29 @@ describe('ReviewState', () => {
     },
   );
 
+  it('replaces damaged stored data on the next change', () => {
+    const storage = memoryStorage();
+    const files = changeSet([file('a.ts')]);
+    new ReviewState(files, storage).setReviewed('a.ts', 0, true);
+    for (const key of storage.data.keys()) storage.data.set(key, '{');
+    new ReviewState(files, storage).setReviewed('a.ts', 0, true);
+    expect(new ReviewState(files, storage).isReviewed('a.ts', 0)).toBe(true);
+  });
+
+  it('keeps marks made on a newer revision when a tab with the old one saves', () => {
+    const storage = memoryStorage();
+    const old = new ReviewState(changeSet([file('a.ts', ['1', 'old'])]), storage);
+    const pushed = changeSet([file('a.ts', ['1', 'new']), file('b.ts')], 'sha-2');
+    const newer = new ReviewState(pushed, storage);
+    newer.setReviewed('a.ts', 1, true);
+    newer.setReviewed('b.ts', 0, true);
+    old.setReviewed('a.ts', 0, true);
+    old.setReviewed('a.ts', 0, false);
+    const reopened = new ReviewState(pushed, storage);
+    expect([0, 1].map((hunk) => reopened.isReviewed('a.ts', hunk))).toEqual([false, true]);
+    expect(reopened.isReviewed('b.ts', 0)).toBe(true);
+  });
+
   it('keeps working when storage is full', () => {
     const storage = {
       getItem: () => null,
