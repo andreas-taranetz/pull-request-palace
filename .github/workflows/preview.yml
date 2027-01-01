@@ -1,0 +1,57 @@
+name: Pull request preview
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+permissions: {}
+
+# Queued per pull request, so that closing it always removes the preview last.
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    # Never for forks: this job can write to the repository.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: github.event.action != 'closed'
+        with:
+          node-version: 24
+          cache: npm
+      - if: github.event.action != 'closed'
+        run: npm ci && npm run build
+      # 1.7.0 and later accept only 40-character commit IDs, but this repository uses SHA-256.
+      # Its own comment has no QR code in this version, so the next step posts one.
+      - id: preview
+        uses: rossjrw/pr-preview-action@8ff09e486b4c23709012eedd3b42e9f0b95dd0c5 # v1.6.3
+        with:
+          source-dir: dist
+          comment: false
+      - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        if: github.event.action != 'closed'
+        with:
+          header: pr-preview
+          message: |
+            ### Preview
+
+            <img src="https://qr.rossjrw.com/?url=${{ steps.preview.outputs.preview-url }}" height="120" align="right" alt="QR code for the preview link">
+
+            **${{ steps.preview.outputs.preview-url }}**
+
+            Built from ${{ github.event.pull_request.head.sha }}. It is ready when the [Pages deployment](https://github.com/${{ github.repository }}/deployments) finishes, usually within a few minutes.
+      - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        if: github.event.action == 'closed'
+        with:
+          header: pr-preview
+          message: The preview was removed because this pull request is closed.

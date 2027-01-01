@@ -36,7 +36,10 @@ The browser tests need a build and, once, `npx playwright install chromium-headl
 
 ## Deployment
 
-Every push to `main` is deployed to GitHub Pages. Enable this once under **Settings → Pages → Source: GitHub Actions**.
+GitHub Pages serves the `gh-pages` branch. Set this once under **Settings → Pages → Source: Deploy from a branch → `gh-pages` / (root)**.
+
+- Every push to `main` replaces the site at the root of that branch and keeps `pr-preview/`.
+- Every pull request from a branch in this repository gets a preview under `pr-preview/pr-<number>/`. A comment on the pull request links to it. The preview is removed when the pull request closes.
 
 Asset paths are relative, so the same build works under `/pull-request-palace/` and at the root of a custom domain. Set `BASE_PATH` when building if you need a fixed base path.
 
