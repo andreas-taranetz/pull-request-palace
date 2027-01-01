@@ -99,6 +99,14 @@ describe('ReviewState', () => {
     expect(new ReviewState(files, storage).isReviewed('a.ts', 0)).toBe(true);
   });
 
+  it('saves files named like built-in properties', () => {
+    const storage = memoryStorage();
+    const files = changeSet(['constructor', '__proto__', 'a.ts'].map((path) => file(path)));
+    const review = new ReviewState(files, storage);
+    for (const { path } of files.files) review.setReviewed(path, 0, true);
+    expect(new ReviewState(files, storage).progress().reviewedFiles).toBe(3);
+  });
+
   it('keeps marks made on a newer revision when a tab with the old one saves', () => {
     const storage = memoryStorage();
     const old = new ReviewState(changeSet([file('a.ts', ['1', 'old'])]), storage);

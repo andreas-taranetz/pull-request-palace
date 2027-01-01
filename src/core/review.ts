@@ -120,7 +120,8 @@ export class ReviewState {
   /** Marks for hunks of another revision, which a tab opened before or after a push has saved. */
   #unknownMarks(): StoredReview['reviewed'] {
     const stored = JSON.parse(this.#lastStored ?? 'null') as Partial<StoredReview> | null;
-    const unknown: StoredReview['reviewed'] = {};
+    // Without a prototype, because a file can be called `constructor`.
+    const unknown = Object.create(null) as StoredReview['reviewed'];
     for (const [path, units] of Object.entries(stored?.reviewed ?? {})) {
       const known = this.#units.get(path) ?? [];
       const others = Array.isArray(units) ? units.filter((unit) => !known.includes(unit)) : [];
