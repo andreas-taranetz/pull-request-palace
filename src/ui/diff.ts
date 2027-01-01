@@ -37,7 +37,8 @@ function createLine(line: DiffLine): HTMLElement {
       'td',
       { className: 'line-text' },
       line.kind !== 'context' && h('span', { className: 'visually-hidden' }, SPOKEN[line.kind]),
-      line.text,
+      // Browsers drop empty cells from copied text, so a blank line needs content of its own.
+      line.text || h('br'),
       !!line.noNewlineAtEnd &&
         h('span', { className: 'line-note' }, ' (no newline at end of file)'),
     ),

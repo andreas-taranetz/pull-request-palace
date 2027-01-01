@@ -234,6 +234,47 @@ test('x opens a hunk hidden behind the file list instead of marking it', async (
   await expect(progress(page)).toContainText(/^1 of/);
 });
 
+test('a narrow phone shows whole button labels and no hunk under the file header', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openDemo(page);
+  await page.getByRole('button', { name: /database\.ts/ }).tap();
+  const covered = await page.evaluate(() => {
+    const header = document.querySelector('.file-header')!.getBoundingClientRect();
+    return header.bottom - document.querySelector('.hunk')!.getBoundingClientRect().top;
+  });
+  expect(covered).toBeLessThanOrEqual(0);
+  for (const button of await page.locator('.actions .button:visible').all()) {
+    const cut = await button.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(cut, (await button.textContent())!).toBeLessThanOrEqual(0);
+  }
+});
+
+test('copied code keeps blank lines', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await openDemo(page);
+  await page.getByRole('button', { name: /worker\.ts/ }).click();
+  const { copied, shown } = await page
+    .locator('.lines')
+    .first()
+    .evaluate((table) => {
+      getSelection()!.selectAllChildren(table);
+      const lines = [...table.querySelectorAll('.line-text')].map((cell) =>
+        [...cell.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent)
+          .join(''),
+      );
+      return { copied: getSelection()!.toString(), shown: lines };
+    });
+  const code = shown.join('\n').trim();
+  expect(code).toContain('\n\n');
+  expect(copied.trim()).toBe(code);
+});
+
 test('copied code leaves out labels for screen readers', async ({ page, isMobile }) => {
   test.skip(isMobile);
   await openDemo(page);
