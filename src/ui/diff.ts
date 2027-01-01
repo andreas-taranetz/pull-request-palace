@@ -1,6 +1,7 @@
-import type { DiffLine, FileChange, FileStatus, Hunk } from '../core/model';
+import type { DiffLine, FileChange, FileStatus, Hunk, ReviewThread } from '../core/model';
 import type { ReviewState } from '../core/review';
-import { h } from './dom';
+import { externalLink, h, plural } from './dom';
+import { createThread } from './threads';
 
 export const STATUS_LABELS: Record<FileStatus, string> = {
   added: 'Added',
@@ -13,7 +14,11 @@ export const STATUS_LABELS: Record<FileStatus, string> = {
 
 const NO_PATCH_MESSAGES: Record<NonNullable<FileChange['noPatchReason']>, string> = {
   binary: 'This is a binary file, so there is no text to compare.',
-  'rename-only': 'The file was moved without changing its content.',
+  'rename-only': 'The file was moved. None of its text changed.',
+  empty: 'This file is empty.',
+  'no-text-changes':
+    'No text changed here. Either this is a binary file, or only its permissions changed.',
+  'too-large': 'This diff is too large to be shown here.',
   unavailable: 'No diff is available for this file.',
 };
 
@@ -45,6 +50,13 @@ function createLine(line: DiffLine): HTMLElement {
   );
 }
 
+const isAnchor = (line: DiffLine, { position }: ReviewThread): boolean =>
+  position !== undefined &&
+  (position.side === 'old' ? line.oldNumber : line.newNumber) === position.line;
+
+/** More lines than this would make a phone stall, so a file shows the rest on request. */
+const MAX_INITIAL_LINES = 3000;
+
 /** About the height of a hunk header. With less than this on screen, a hunk counts as gone. */
 const MIN_VISIBLE_PX = 48;
 
@@ -59,6 +71,7 @@ export interface FileDiffView {
 
 interface FileDiffOptions {
   file: FileChange;
+  threads: ReviewThread[];
   review: ReviewState;
   onSelect: (hunk: number) => void;
   onToggleHunk: (hunk: number, reviewed: boolean) => void;
@@ -66,13 +79,45 @@ interface FileDiffOptions {
 }
 
 export function createFileDiff(options: FileDiffOptions): FileDiffView {
-  const { file, review, onSelect, onToggleHunk, onToggleFile } = options;
+  const { file, threads, review, onSelect, onToggleHunk, onToggleFile } = options;
   const total = review.unitCount(file.path);
 
   const fileCheckbox = h('input', {
     type: 'checkbox',
     onchange: () => onToggleFile(fileCheckbox.checked),
   });
+
+  const unplaced = new Set(threads);
+  const createRows = (line: DiffLine): HTMLElement[] => {
+    const anchored = [...unplaced].filter((thread) => isAnchor(line, thread));
+    for (const thread of anchored) unplaced.delete(thread);
+    const row = createLine(line);
+    if (anchored.length === 0) return [row];
+    const cell = h('td', { colSpan: 4 }, ...anchored.map((thread) => createThread(thread)));
+    return [row, h('tr', { className: 'thread-row' }, cell)];
+  };
+
+  let lineBudget = MAX_INITIAL_LINES;
+  const createLines = (hunk: Hunk): HTMLElement[] => {
+    const shown = Math.min(hunk.lines.length, lineBudget);
+    lineBudget -= shown;
+    const body = h('tbody', {}, ...hunk.lines.slice(0, shown).flatMap(createRows));
+    const table = h('table', { className: 'lines' }, body);
+    if (shown === hunk.lines.length) return [table];
+    const more = h(
+      'button',
+      {
+        type: 'button',
+        className: 'button more-lines',
+        onclick: () => {
+          body.append(...hunk.lines.slice(shown).map(createLine));
+          more.remove();
+        },
+      },
+      `Show ${shown > 0 ? 'the other ' : ''}${plural(hunk.lines.length - shown, 'line')} of this hunk`,
+    );
+    return [table, more];
+  };
 
   const createSection = (hunk: Hunk | null, index: number) => {
     const checkbox = h('input', {
@@ -99,9 +144,17 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         !!hunk?.section && h('code', { className: 'hunk-section' }, hunk.section),
         h('label', { className: 'check' }, checkbox, 'Reviewed'),
       ),
-      hunk
-        ? h('table', { className: 'lines' }, h('tbody', {}, ...hunk.lines.map(createLine)))
-        : h('p', { className: 'no-patch' }, NO_PATCH_MESSAGES[file.noPatchReason ?? 'unavailable']),
+      ...(hunk
+        ? createLines(hunk)
+        : [
+            h(
+              'p',
+              { className: 'no-patch' },
+              NO_PATCH_MESSAGES[file.noPatchReason ?? 'unavailable'],
+              !!file.url && ' ',
+              !!file.url && externalLink(file.url, 'Open the file’s changes on GitHub'),
+            ),
+          ]),
     );
     return { element, checkbox };
   };
@@ -118,6 +171,7 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
       h('span', { className: `status status--${file.status}` }, STATUS_LABELS[file.status]),
       h('span', { className: 'added' }, `+${file.additions}`),
       h('span', { className: 'removed' }, `−${file.deletions}`),
+      threads.length > 0 && h('span', {}, plural(threads.length, 'comment thread')),
       !!file.previousPath && h('span', {}, 'from ', h('code', {}, file.previousPath)),
     ),
     h('label', { className: 'check' }, fileCheckbox, 'File reviewed'),
@@ -127,6 +181,20 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
     { className: 'file' },
     header,
     ...sections.map((section) => section.element),
+    !!file.patchTruncated &&
+      h(
+        'p',
+        { className: 'notice' },
+        'The diff is cut off here because it is too long. ',
+        !!file.url && externalLink(file.url, 'See the rest on GitHub'),
+      ),
+    unplaced.size > 0 &&
+      h(
+        'section',
+        { className: 'file-threads', attrs: { 'aria-label': 'Other comments on this file' } },
+        h('h3', {}, 'Other comments on this file'),
+        ...[...unplaced].map((thread) => createThread(thread)),
+      ),
   );
 
   return {

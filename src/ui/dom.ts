@@ -19,5 +19,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
+/** Opens in a new tab, which gets neither this tab's address nor its session storage. */
+export const externalLink = (href: string, ...children: Child[]): HTMLAnchorElement =>
+  h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, ...children);
+
 export const plural = (count: number, noun: string): string =>
   `${count} ${noun}${count === 1 ? '' : 's'}`;

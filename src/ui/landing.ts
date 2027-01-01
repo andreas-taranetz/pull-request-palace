@@ -3,18 +3,33 @@ import {
   formatReference,
   parsePullRequestReference,
   pullRequestUrl,
+  type PullRequestReference,
 } from '../providers/github/reference';
+import type { TokenStore } from '../providers/github/token';
 import { createArcPicture } from './arc';
-import { h, plural } from './dom';
+import { externalLink, h, plural } from './dom';
+import type { LoadProblem } from './load-error';
+import { createTokenForm } from './token-form';
+
+export interface FailedReference {
+  reference: PullRequestReference;
+  problem: LoadProblem;
+}
 
 interface LandingOptions {
   demo: ChangeSet;
-  /** The value of `?pr=` when the page was opened through a share link. */
-  sharedReference: string | null;
+  tokens: TokenStore;
+  /** Prefills the link field. If it is no valid link, the page opens with an explanation. */
+  input: string;
+  /** The pull request that was requested but could not be loaded. */
+  failed: FailedReference | null;
+  onOpen: (reference: PullRequestReference) => void;
+  onRetry: () => void;
   onOpenDemo: () => void;
 }
 
-export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOptions): HTMLElement {
+export function createLanding(options: LandingOptions): HTMLElement {
+  const { demo, tokens, failed, onOpen, onRetry, onOpenDemo } = options;
   const input = h('input', {
     id: 'pr-input',
     type: 'text',
@@ -23,26 +38,19 @@ export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOpti
     autocapitalize: 'none',
     spellcheck: false,
     placeholder: 'https://github.com/owner/repo/pull/123',
+    value: options.input,
     attrs: { 'aria-describedby': 'pr-message' },
   });
   const message = h('div', { id: 'pr-message', className: 'message', attrs: { role: 'status' } });
 
-  const submit = (): void => {
+  /** Returns the reference, or explains what is wrong with the input. */
+  const validate = (): PullRequestReference | null => {
     const result = parsePullRequestReference(input.value);
-    if (!result.ok) {
-      input.setAttribute('aria-invalid', 'true');
-      message.className = 'message message--error';
-      message.replaceChildren(result.message);
-      return;
-    }
-    input.removeAttribute('aria-invalid');
-    message.className = 'message message--info';
-    message.replaceChildren(
-      h('strong', {}, formatReference(result.reference)),
-      ' is a valid link, but loading pull requests from GitHub isn’t built yet. ',
-      h('a', { href: pullRequestUrl(result.reference), rel: 'noreferrer' }, 'Open it on GitHub'),
-      ' or try the demo.',
-    );
+    if (result.ok) return result.reference;
+    input.setAttribute('aria-invalid', 'true');
+    message.className = 'message message--error';
+    message.replaceChildren(result.message);
+    return null;
   };
 
   const form = h(
@@ -52,8 +60,9 @@ export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOpti
       noValidate: true,
       onsubmit: (event: SubmitEvent) => {
         event.preventDefault();
-        submit();
-        if (input.hasAttribute('aria-invalid')) input.focus();
+        const reference = validate();
+        if (reference) onOpen(reference);
+        else input.focus();
       },
     },
     h('label', { htmlFor: 'pr-input' }, 'GitHub pull request'),
@@ -67,9 +76,19 @@ export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOpti
     message,
   );
 
-  if (sharedReference !== null) {
-    input.value = sharedReference;
-    submit();
+  if (failed) {
+    message.className = 'message message--error';
+    message.replaceChildren(
+      h('p', {}, h('strong', {}, formatReference(failed.reference)), ` ${failed.problem.text}`),
+      h(
+        'div',
+        { className: 'entry-row' },
+        h('button', { type: 'button', className: 'button', onclick: onRetry }, 'Try again'),
+        externalLink(pullRequestUrl(failed.reference), 'Open it on GitHub'),
+      ),
+    );
+  } else if (options.input) {
+    validate();
   }
 
   return h(
@@ -81,6 +100,13 @@ export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOpti
       h('h1', {}, 'Pull Request Palace'),
       h('p', { className: 'tagline' }, 'Step inside a pull request.'),
       form,
+      createTokenForm({
+        tokens,
+        open: failed?.problem.tokenHelps ?? false,
+        onChange: () => {
+          if (failed) onRetry();
+        },
+      }),
     ),
     h(
       'figure',
@@ -104,13 +130,13 @@ export function createLanding({ demo, sharedReference, onOpenDemo }: LandingOpti
       h(
         'p',
         {},
-        'The room is designed for sitting still: everything is in front of you, and you never have to turn around. The 3D room and headset support are still being built. Today you can review the demo in 2D, on a computer or a phone.',
+        'The room is designed for sitting still: everything is in front of you, and you never have to turn around. The 3D room and headset support are still being built. Today you can review pull requests in 2D, on a computer or a phone.',
       ),
     ),
     h(
       'footer',
       { className: 'landing-footer' },
-      'No account, no tracking, no server. Your review progress stays in this browser.',
+      'No account, no tracking, no server. Pull requests come straight from GitHub, and your review progress stays in this browser.',
     ),
   );
 }

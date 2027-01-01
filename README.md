@@ -10,7 +10,29 @@ It is a static website. There is no backend, no account for public pull requests
 
 ## Status
 
-The first milestone is done: a landing page and a bundled demo pull request that you can review in 2D. Loading pull requests from GitHub, the 3D room and VR come next (see [Roadmap](#roadmap)).
+You can open any public GitHub pull request, or the bundled demo, and review it in 2D. The 3D room and VR come next (see [Roadmap](#roadmap)).
+
+## Use it
+
+Paste a link such as `https://github.com/owner/repo/pull/123`, or `owner/repo#123`. The address of an open pull request (`?pr=<link>`) can be shared and opens it for others too.
+
+The data comes straight from `api.github.com`. Opening a pull request takes at least four requests, and GitHub allows 60 per hour and network without a token.
+
+### Access token
+
+A token is optional. It opens private pull requests and raises the limit. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the repository with **read** access to:
+
+- Metadata
+- Contents
+- Pull requests
+
+The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. GitHub doesn't let fine-grained tokens read the checks of private repositories, so those pull requests open without them.
+
+### Limits
+
+- GitHub delivers at most 3,000 files of a pull request and leaves out binary files and very large diffs. The app says so and links to GitHub.
+- Comments are the review comments on files. General comments in the conversation are not shown.
+- Nothing is written back to GitHub.
 
 ## Run it locally
 
@@ -58,15 +80,15 @@ Asset paths are relative, so the same build works under `/pull-request-palace/` 
 TypeScript and plain DOM, built with Vite. There are no runtime dependencies.
 
 - `src/core/` has the platform-neutral change model (`ChangeSet`, `FileChange`, `Hunk` and others), the diff parser, file grouping, navigation and review progress. It knows nothing about GitHub or the DOM.
-- `src/providers/` turns a source into a `ChangeSet` and declares which optional features it supports. The demo is the first provider. `github/` only parses links so far.
+- `src/providers/` turns a source into a `ChangeSet` and declares which optional features it supports. The demo ships with the app. `github/` loads pull requests from the REST API, and its response types stay in that directory.
 - `src/ui/` has the landing page and the 2D review view.
 
 Review progress is stored in `localStorage` for each pull request. Hunks are recognised by their content, so when new commits arrive only the changed hunks reopen.
 
 ## Roadmap
 
-1. **Static shell and demo data** (this milestone)
-2. **Live GitHub data:** public pull requests through the GitHub REST API, share links, clear rate-limit errors and an optional token that is kept for the session only
+1. **Static shell and demo data** (done)
+2. **Live GitHub data** (done): public pull requests through the GitHub REST API, share links, clear rate-limit errors and an optional token that is kept for the session only
 3. **Spatial review arc:** the 3D scene for desktop and mobile
 4. **WebXR:** seated review in VR with point-and-pinch, thumb gestures and controllers
 5. **Symbol relationships:** see how the selected file or symbol connects to others, with uncertain matches marked as such

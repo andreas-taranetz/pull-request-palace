@@ -43,28 +43,17 @@ test('the whole demo can be reviewed offline', async ({ page, context }) => {
   expect(requests).toEqual([]);
 });
 
-test('explains invalid links and recognises valid ones', async ({ page }) => {
+test('explains invalid links', async ({ page }) => {
   await page.goto('./');
   const input = page.getByRole('textbox', { name: 'GitHub pull request' });
+  const message = page.locator('#pr-message');
   await input.fill('https://github.com/owner/repo/issues/1');
   await input.press('Enter');
-  await expect(page.getByRole('status')).toContainText('isn’t a pull request');
+  await expect(message).toContainText('isn’t a pull request');
   await expect(input).toBeFocused();
 
-  await input.fill('owner/repo#7');
-  await page.getByRole('button', { name: 'Step inside' }).click();
-  await expect(page.getByRole('status')).toContainText('isn’t built yet');
-  await expect(page.getByRole('link', { name: 'Open it on GitHub' })).toHaveAttribute(
-    'href',
-    'https://github.com/owner/repo/pull/7',
-  );
-});
-
-test('reads share links', async ({ page }) => {
-  await page.goto(`./?pr=${encodeURIComponent('https://github.com/owner/repo/pull/7')}`);
-  await expect(page.getByRole('status')).toContainText('owner/repo#7');
   await page.goto('./?pr=nonsense');
-  await expect(page.getByRole('status')).toContainText('doesn’t look like a pull request');
+  await expect(message).toContainText('doesn’t look like a pull request');
 });
 
 test('keyboard shortcuts navigate, check off without advancing, and show help', async ({

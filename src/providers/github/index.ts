@@ -1,0 +1,95 @@
+import { LoadError, type ChangeSetProvider } from '../provider';
+import { createGitHubApi } from './api';
+import { mapCheck, mapFile, mapPullRequest, mapThreads } from './map';
+import type { PullRequestReference } from './reference';
+import type {
+  CheckRunsResponse,
+  FileResponse,
+  PullRequestResponse,
+  ReviewCommentResponse,
+} from './responses';
+
+/** GitHub addresses a file's diff by the SHA-256 of its path. */
+async function diffUrl(filesUrl: string, path: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0'));
+  return `${filesUrl}#diff-${hex.join('')}`;
+}
+
+/** Comments and checks are extras: without them the diff can still be reviewed. */
+async function optional<T>(
+  load: Promise<{ items: T[]; complete: boolean }>,
+  explain: (error: LoadError) => string,
+): Promise<{ items: T[]; problem?: string }> {
+  try {
+    const { items, complete } = await load;
+    return complete ? { items } : { items, problem: 'Only the first 3,000 are shown.' };
+  } catch (error) {
+    if (!(error instanceof LoadError)) throw error;
+    return { items: [], problem: explain(error) };
+  }
+}
+
+export function createGitHubProvider(
+  getToken: () => string | null,
+  fetchFn?: typeof fetch,
+): ChangeSetProvider<PullRequestReference> {
+  const api = createGitHubApi(getToken, fetchFn);
+
+  const explain =
+    (forbidden: string) =>
+    ({ kind }: LoadError): string => {
+      if (kind === 'rate-limit') return 'GitHub’s request limit was reached before they loaded.';
+      if (getToken() && (kind === 'forbidden' || kind === 'not-found')) return forbidden;
+      return 'They couldn’t be loaded. Reload the page to try again.';
+    };
+
+  return {
+    id: 'github',
+    capabilities: { comments: true, checks: true, viewedStateSync: false, suggestions: false },
+    async load(reference, signal) {
+      const { owner, repo, number } = reference;
+      const pull = await api.get<PullRequestResponse>(
+        `/repos/${owner}/${repo}/pulls/${number}`,
+        signal,
+      );
+      // The repository may have been renamed, and its current name saves redirects.
+      const repository = `/repos/${pull.base.repo.full_name}`;
+      const pullPath = `${repository}/pulls/${number}`;
+      const [files, comments, runs] = await Promise.all([
+        api.getAll(`${pullPath}/files`, (page: FileResponse[]) => page, signal),
+        optional(
+          api.getAll(`${pullPath}/comments`, (page: ReviewCommentResponse[]) => page, signal),
+          explain('The access token may not read them.'),
+        ),
+        optional(
+          api.getAll(
+            `${repository}/commits/${pull.head.sha}/check-runs`,
+            (page: CheckRunsResponse) => page.check_runs,
+            signal,
+          ),
+          explain(
+            'GitHub doesn’t let fine-grained tokens read the checks of private repositories.',
+          ),
+        ),
+      ]);
+      const changeSet = mapPullRequest(pull);
+      const mappedFiles = files.items.map(mapFile);
+      for (const file of mappedFiles) {
+        if (changeSet.url && (file.noPatchReason || file.patchTruncated)) {
+          file.url = await diffUrl(`${changeSet.url}/files`, file.path);
+        }
+      }
+      return {
+        ...changeSet,
+        files: mappedFiles,
+        threads: mapThreads(comments.items),
+        checks: runs.items.map(mapCheck),
+        incomplete: {
+          ...(comments.problem && { threads: comments.problem }),
+          ...(runs.problem && { checks: runs.problem }),
+        },
+      };
+    },
+  };
+}

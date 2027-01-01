@@ -4,6 +4,8 @@ import { defineConfig } from 'vitest/config';
 const contentSecurityPolicy = [
   "default-src 'self'",
   "img-src 'self' data:",
+  // The only other host the app may talk to. This also keeps an access token from going elsewhere.
+  "connect-src 'self' https://api.github.com",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",

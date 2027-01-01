@@ -19,7 +19,11 @@ export interface ReviewProgress {
  * still has to be reviewed, so it counts as a single unit.
  */
 export function reviewUnits(file: FileChange, headSha: string): string[] {
-  if (file.hunks.length > 0) return file.hunks.map((hunk) => hunk.fingerprint);
+  if (file.hunks.length > 0) {
+    // The unseen rest of a cut-off patch can change too, so any new content reopens the file.
+    const suffix = file.patchTruncated ? `@${file.contentId ?? headSha}` : '';
+    return file.hunks.map((hunk) => hunk.fingerprint + suffix);
+  }
   return [`file:${file.status}:${file.previousPath ?? ''}:${file.contentId ?? headSha}`];
 }
 

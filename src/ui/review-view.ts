@@ -1,5 +1,5 @@
 import { groupFiles } from '../core/grouping';
-import type { ChangeSet } from '../core/model';
+import type { ChangeSet, ReviewThread } from '../core/model';
 import {
   firstUnreviewed,
   moveFile,
@@ -8,13 +8,18 @@ import {
   type Position,
 } from '../core/navigation';
 import { ReviewState, type ReviewStorage } from '../core/review';
+import type { ProviderCapabilities } from '../providers/provider';
+import { createAbout } from './about';
+import { createChecks } from './checks';
 import { createFileDiff, type FileDiffView } from './diff';
 import { h, plural } from './dom';
 import { createFileList } from './file-list';
 import { commandForEvent, createShortcutHelp, type Command } from './shortcuts';
+import { createThreadOverview } from './threads';
 
 interface ReviewOptions {
   changeSet: ChangeSet;
+  capabilities: ProviderCapabilities;
   storage: ReviewStorage | null;
   onLeave: () => void;
 }
@@ -24,10 +29,28 @@ export interface ReviewView {
   destroy(): void;
 }
 
-export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions): ReviewView {
+export function createReviewView(options: ReviewOptions): ReviewView {
+  const { changeSet, capabilities, storage, onLeave } = options;
   const review = new ReviewState(changeSet, storage);
   const groups = groupFiles(changeSet.files);
   const files = groups.flatMap((group) => group.files);
+
+  // Comments written before a rename still name the old path.
+  const currentPaths = new Map(
+    files.flatMap((file) =>
+      file.status === 'renamed' && file.previousPath ? [[file.previousPath, file.path]] : [],
+    ),
+  );
+  for (const file of files) currentPaths.set(file.path, file.path);
+  const threadsByPath = new Map<string, ReviewThread[]>();
+  const strayThreads: ReviewThread[] = [];
+  for (const thread of changeSet.threads) {
+    const path = currentPaths.get(thread.path);
+    if (path === undefined) strayThreads.push(thread);
+    else threadsByPath.set(path, [...(threadsByPath.get(path) ?? []), thread]);
+  }
+  const threadsFor = (path: string): ReviewThread[] => threadsByPath.get(path) ?? [];
+
   let position: Position = { path: files[0]?.path ?? '', hunk: 0 };
   let diff: FileDiffView | null = null;
 
@@ -36,12 +59,17 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
   const progressText = h('span', { className: 'progress-text' });
   const stage = h('main', { className: 'stage', onscroll: () => selectHunkInView() });
   const help = createShortcutHelp();
-  const fileList = createFileList(groups, review, (path) => {
-    if (path !== position.path) return goTo({ path, hunk: 0 });
-    // On phones this only returns from the file list, so keep the reader's place.
-    element.dataset.pane = 'diff';
-    diff?.focusHunk(position.hunk, { scroll: false });
-  });
+  const fileList = createFileList(
+    groups,
+    review,
+    (path) => threadsFor(path).length,
+    (path) => {
+      if (path !== position.path) return goTo({ path, hunk: 0 });
+      // On phones this only returns from the file list, so keep the reader's place.
+      element.dataset.pane = 'diff';
+      diff?.focusHunk(position.hunk, { scroll: false });
+    },
+  );
   const reviewButton = h('button', {
     type: 'button',
     className: 'button button--primary',
@@ -74,6 +102,7 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
     }
     diff = createFileDiff({
       file,
+      threads: threadsFor(path),
       review,
       onSelect: (hunk) => {
         if (hunk === position.hunk) return;
@@ -161,9 +190,6 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
   const action = (label: string, command: Command) =>
     h('button', { type: 'button', className: 'button', onclick: () => run(command) }, label);
 
-  const additions = files.reduce((sum, file) => sum + file.additions, 0);
-  const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
-
   const element = h(
     'div',
     { className: 'review' },
@@ -182,24 +208,9 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
     h(
       'aside',
       { className: 'sidebar' },
-      h(
-        'details',
-        { className: 'about', open: true },
-        h('summary', {}, 'About this pull request'),
-        h(
-          'p',
-          { className: 'about-meta' },
-          `${changeSet.author.name} wants to merge `,
-          h('code', {}, changeSet.headBranch),
-          ' into ',
-          h('code', {}, changeSet.baseBranch),
-          `. ${plural(files.length, 'file')}, `,
-          h('span', { className: 'added' }, `+${additions}`),
-          ' ',
-          h('span', { className: 'removed' }, `−${deletions}`),
-        ),
-        ...changeSet.description.split('\n\n').map((paragraph) => h('p', {}, paragraph)),
-      ),
+      createAbout(changeSet),
+      capabilities.checks && createChecks(changeSet.checks, changeSet.incomplete?.checks),
+      capabilities.comments && createThreadOverview(strayThreads, changeSet.incomplete?.threads),
       fileList.element,
     ),
     stage,
