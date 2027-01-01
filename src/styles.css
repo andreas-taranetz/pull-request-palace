@@ -1,16 +1,19 @@
 :root {
+  /* Tokyo Night palette: https://github.com/folke/tokyonight.nvim */
   color-scheme: dark;
-  --room: #0f1a1c;
-  --wall: #162527;
-  --raised: #20343a;
-  --edge: #36505a;
-  --text: #ece7db;
-  --muted: #a5b5b3;
-  --lamp: #e3b45c;
-  --added: #7fd1a8;
-  --added-wall: #16352c;
-  --removed: #f0a093;
-  --removed-wall: #3d2526;
+  --room: #1a1b26;
+  --wall: #1f2335;
+  --raised: #292e42;
+  --edge: #3b4261;
+  --text: #c0caf5;
+  --muted: #a9b1d6;
+  --accent: #7aa2f7;
+  --brand: #bb9af7;
+  --changed: #e0af68;
+  --added: #9ece6a;
+  --added-wall: #22352f;
+  --removed: #f7768e;
+  --removed-wall: #3b2331;
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -47,7 +50,7 @@ label.check {
 }
 
 a {
-  color: var(--lamp);
+  color: var(--accent);
 }
 
 code,
@@ -57,7 +60,7 @@ kbd {
 }
 
 :focus-visible {
-  outline: 2px solid var(--lamp);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -80,18 +83,18 @@ kbd {
 }
 
 .button:hover {
-  border-color: var(--lamp);
+  border-color: var(--accent);
 }
 
 .button--primary {
-  border-color: var(--lamp);
-  background: var(--lamp);
-  color: #1c1508;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--room);
   font-weight: 600;
 }
 
 .button--primary:hover {
-  background: #f0c675;
+  background: #9dbbfa;
 }
 
 .added {
@@ -152,7 +155,7 @@ kbd {
   min-width: 0;
   min-height: 2.75rem;
   padding: 0.4rem 0.75rem;
-  border: 1px solid #6d8a92;
+  border: 1px solid #737aa2;
   border-radius: 6px;
   background: var(--wall);
 }
@@ -200,7 +203,7 @@ kbd {
 }
 
 .arc-changed {
-  fill: var(--lamp);
+  fill: var(--changed);
 }
 
 .why h2 {
@@ -241,7 +244,7 @@ kbd {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--lamp);
+  color: var(--brand);
   font: 400 1.1rem var(--serif);
   white-space: nowrap;
 }
@@ -292,11 +295,11 @@ progress::-webkit-progress-bar {
 }
 
 progress::-webkit-progress-value {
-  background: var(--lamp);
+  background: var(--accent);
 }
 
 progress::-moz-progress-bar {
-  background: var(--lamp);
+  background: var(--accent);
 }
 
 .sidebar,
@@ -388,7 +391,7 @@ progress::-moz-progress-bar {
 
 .file-entry[aria-current] {
   background: var(--raised);
-  box-shadow: inset 3px 0 var(--lamp);
+  box-shadow: inset 3px 0 var(--accent);
 }
 
 .file-entry.is-reviewed .entry-name {
@@ -433,7 +436,7 @@ progress::-moz-progress-bar {
 .status--changed,
 .status--renamed,
 .status--copied {
-  color: var(--lamp);
+  color: var(--changed);
 }
 
 .stage {
@@ -491,7 +494,7 @@ progress::-moz-progress-bar {
   width: 1.15rem;
   height: 1.15rem;
   margin: 0;
-  accent-color: var(--lamp);
+  accent-color: var(--accent);
 }
 
 .hunk {
@@ -503,8 +506,8 @@ progress::-moz-progress-bar {
 }
 
 .hunk[aria-current] {
-  border-color: var(--lamp);
-  box-shadow: 0 0 0 1px var(--lamp);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .hunk:focus,
@@ -538,7 +541,7 @@ h1:focus {
 }
 
 .hunk.is-reviewed .lines {
-  opacity: 0.72;
+  opacity: 0.8;
 }
 
 .lines {
@@ -642,7 +645,7 @@ h1:focus {
 }
 
 .help::backdrop {
-  background: rgb(5 10 11 / 70%);
+  background: rgb(12 14 20 / 70%);
 }
 
 .help-content {
