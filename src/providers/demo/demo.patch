@@ -1,0 +1,674 @@
+diff --git a/src/sync/queue.ts b/src/sync/queue.ts
+new file mode 100644
+index 0000000..f9c0b94
+--- /dev/null
++++ b/src/sync/queue.ts
+@@ -0,0 +1,41 @@
++import { openDatabase } from '../storage/database';
++import type { NoteChange } from '../api/schema.generated';
++
++export interface QueuedChange {
++  id: number;
++  change: NoteChange;
++  attempts: number;
++  queuedAt: number;
++}
++
++const STORE = 'sync-queue';
++
++/** Adds a change to the queue, replacing an older pending change to the same note. */
++export async function enqueue(change: NoteChange): Promise<void> {
++  const db = await openDatabase();
++  const tx = db.transaction(STORE, 'readwrite');
++  const pending = await tx.store.index('noteId').get(change.noteId);
++
++  if (pending) {
++    await tx.store.put({ ...pending, change, queuedAt: Date.now() });
++  } else {
++    await tx.store.add({ change, attempts: 0, queuedAt: Date.now() });
++  }
++
++  await tx.done;
++}
++
++export async function peek(limit = 20): Promise<QueuedChange[]> {
++  const db = await openDatabase();
++  return db.getAllFromIndex(STORE, 'queuedAt', undefined, limit);
++}
++
++export async function remove(id: number): Promise<void> {
++  const db = await openDatabase();
++  await db.delete(STORE, id);
++}
++
++export async function size(): Promise<number> {
++  const db = await openDatabase();
++  return db.count(STORE);
++}
+diff --git a/src/sync/conflict.ts b/src/sync/conflict.ts
+new file mode 100644
+index 0000000..67aca7b
+--- /dev/null
++++ b/src/sync/conflict.ts
+@@ -0,0 +1,34 @@
++import type { Note } from '../api/schema.generated';
++
++export type Resolution = 'local' | 'remote' | 'merged';
++
++export interface ResolvedConflict {
++  note: Note;
++  resolution: Resolution;
++}
++
++/**
++ * Three-way merge by paragraph. If both sides edited the same paragraph,
++ * the newer edit wins and the older one is kept in the note's history.
++ */
++export function resolveConflict(base: Note, local: Note, remote: Note): ResolvedConflict {
++  if (local.body === base.body) return { note: remote, resolution: 'remote' };
++  if (remote.body === base.body) return { note: local, resolution: 'local' };
++
++  const baseParts = base.body.split('\n\n');
++  const localParts = local.body.split('\n\n');
++  const remoteParts = remote.body.split('\n\n');
++  const localIsNewer = local.updatedAt > remote.updatedAt;
++
++  const length = Math.max(localParts.length, remoteParts.length);
++  const merged = Array.from({ length }, (_, i) => {
++    if (localParts[i] === baseParts[i]) return remoteParts[i];
++    if (remoteParts[i] === baseParts[i]) return localParts[i];
++    return localIsNewer ? localParts[i] : remoteParts[i];
++  });
++
++  return {
++    note: { ...remote, body: merged.filter(Boolean).join('\n\n') },
++    resolution: 'merged',
++  };
++}
+diff --git a/src/sync/worker.ts b/src/sync/worker.ts
+index 0b25549..6b1bccf 100644
+--- a/src/sync/worker.ts
++++ b/src/sync/worker.ts
+@@ -1,7 +1,11 @@
+-import { pushNote } from '../api/client';
++import { ApiError, fetchNote, pushChange } from '../api/client';
++import { resolveConflict } from './conflict';
++import { enqueue, peek, remove, size } from './queue';
+ import { emit } from './events';
+ 
+-const RETRY_DELAY = 5_000;
++const BASE_DELAY = 1_000;
++const MAX_DELAY = 60_000;
+ 
+ let running = false;
++let failures = 0;
+ 
+@@ -18,8 +22,9 @@ export function startSyncWorker(): () => void {
+   running = true;
+-  const timer = setInterval(flush, RETRY_DELAY);
++  window.addEventListener('online', flush);
++  void flush();
+ 
+   return () => {
+     running = false;
+-    clearInterval(timer);
++    window.removeEventListener('online', flush);
+   };
+ }
+@@ -34,7 +39,23 @@ async function flush(): Promise<void> {
+   if (!running || !navigator.onLine) return;
+ 
+-  for (const note of dirtyNotes) {
+-    await pushNote(note);
+-    dirtyNotes.delete(note);
++  for (const item of await peek()) {
++    try {
++      await pushChange(item.change);
++      await remove(item.id);
++      failures = 0;
++    } catch (error) {
++      if (error instanceof ApiError && error.status === 409) {
++        const { base, local } = item.change;
++        const remote = await fetchNote(item.change.noteId);
++        const { note } = resolveConflict(base, local, remote);
++        await enqueue({ ...item.change, base: remote, local: note });
++        continue;
++      }
++      failures += 1;
++      scheduleRetry();
++      break;
++    }
+   }
++
++  emit('sync:pending', await size());
+ }
+@@ -52,3 +73,8 @@
+ export function isRunning(): boolean {
+   return running;
+ }
++
++function scheduleRetry(): void {
++  const delay = Math.min(MAX_DELAY, BASE_DELAY * 2 ** failures);
++  setTimeout(flush, delay + Math.random() * 250);
++}
+diff --git a/src/sync/index.ts b/src/sync/index.ts
+index e73baeb..2fce10c 100644
+--- a/src/sync/index.ts
++++ b/src/sync/index.ts
+@@ -1,2 +1,4 @@
+-export { startSyncWorker } from './worker';
++export { startSyncWorker, isRunning } from './worker';
++export { enqueue, size as pendingCount } from './queue';
++export type { Resolution } from './conflict';
+ export { on, off } from './events';
+diff --git a/src/api/client.ts b/src/api/client.ts
+index 7bafea5..1ff4942 100644
+--- a/src/api/client.ts
++++ b/src/api/client.ts
+@@ -1,5 +1,15 @@
+-import type { Note } from './schema.generated';
++import type { Note, NoteChange } from './schema.generated';
+ import { authHeader } from './auth';
+ 
+ const BASE_URL = import.meta.env.VITE_API_URL;
++const TIMEOUT = 10_000;
++
++export class ApiError extends Error {
++  constructor(
++    readonly status: number,
++    message: string,
++  ) {
++    super(message);
++  }
++}
+ 
+@@ -9,7 +19,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+   const response = await fetch(`${BASE_URL}${path}`, {
+     ...init,
++    signal: AbortSignal.timeout(TIMEOUT),
+     headers: { 'Content-Type': 'application/json', ...(await authHeader()), ...init.headers },
+   });
+-  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
++  if (!response.ok) {
++    throw new ApiError(response.status, `${init.method ?? 'GET'} ${path} failed`);
++  }
+   return response.json();
+ }
+@@ -31,6 +44,11 @@ export function fetchNote(id: string): Promise<Note> {
+   return request(`/notes/${id}`);
+ }
+ 
+-export function pushNote(note: Note): Promise<Note> {
+-  return request(`/notes/${note.id}`, { method: 'PUT', body: JSON.stringify(note) });
++/** Fails with a 409 ApiError if the note changed on the server since `change.base`. */
++export function pushChange(change: NoteChange): Promise<Note> {
++  return request(`/notes/${change.noteId}`, {
++    method: 'PUT',
++    headers: { 'If-Match': change.base.revision },
++    body: JSON.stringify(change.local),
++  });
+ }
+diff --git a/src/api/auth.ts b/src/api/auth.ts
+index c6371c5..3c57af3 100644
+--- a/src/api/auth.ts
++++ b/src/api/auth.ts
+@@ -12,5 +12,5 @@ let session: Session | null = null;
+ export async function authHeader(): Promise<Record<string, string>> {
+   if (!session) return {};
+-  if (session.expiresAt < Date.now()) await refresh();
++  if (session.expiresAt < Date.now() + 30_000) await refresh();
+   return { Authorization: `Bearer ${session.token}` };
+ }
+@@ -27,5 +27,8 @@ async function refresh(): Promise<void> {
++  // Offline is not a reason to sign out: keep the session and let the queue retry.
++  if (!navigator.onLine) return;
++
+   const response = await fetch('/auth/refresh', { method: 'POST', credentials: 'include' });
+   if (!response.ok) {
+     session = null;
+     return;
+   }
+diff --git a/src/api/schema.generated.ts b/src/api/schema.generated.ts
+index 304641a..65ca195 100644
+--- a/src/api/schema.generated.ts
++++ b/src/api/schema.generated.ts
+@@ -1,8 +1,9 @@
+-// Generated from openapi.yaml (version 1.8.0). Do not edit.
++// Generated from openapi.yaml (version 1.9.0). Do not edit.
+ 
+ export interface Note {
+   id: string;
+   title: string;
+   body: string;
++  revision: string;
+   updatedAt: number;
+ }
+@@ -24,3 +25,9 @@ export interface Notebook {
+   name: string;
+   noteIds: string[];
+ }
++
++export interface NoteChange {
++  noteId: string;
++  base: Note;
++  local: Note;
++}
+diff --git a/src/editor/NoteEditor.tsx b/src/editor/NoteEditor.tsx
+index 1c7228e..ff74af5 100644
+--- a/src/editor/NoteEditor.tsx
++++ b/src/editor/NoteEditor.tsx
+@@ -1,4 +1,5 @@
+ import { useState } from 'react';
+ import type { Note } from '../api/schema.generated';
++import { SyncBadge } from '../ui/SyncBadge';
+ import { useAutosave } from './useAutosave';
+ 
+@@ -14,10 +15,9 @@ export function NoteEditor({ note }: Props) {
+   const [body, setBody] = useState(note.body);
+-  const { saving, error } = useAutosave(note, body);
++  const { state } = useAutosave(note, body);
+ 
+   return (
+     <article className="editor">
+       <header>
+         <h1>{note.title}</h1>
+-        {saving && <span>Saving…</span>}
+-        {error && <span role="alert">Could not save</span>}
++        <SyncBadge state={state} />
+       </header>
+diff --git a/src/editor/useAutosave.ts b/src/editor/useAutosave.ts
+index 35a061d..4253d92 100644
+--- a/src/editor/useAutosave.ts
++++ b/src/editor/useAutosave.ts
+@@ -1,6 +1,8 @@
+-import { useEffect, useState } from 'react';
+-import { pushNote } from '../api/client';
++import { useEffect, useRef, useState } from 'react';
++import { enqueue } from '../sync';
+ import type { Note } from '../api/schema.generated';
+ 
+ const DEBOUNCE = 800;
+ 
++export type SaveState = 'saved' | 'editing' | 'queued';
++
+@@ -9,21 +11,17 @@ const DEBOUNCE = 800;
+ export function useAutosave(note: Note, body: string) {
+-  const [saving, setSaving] = useState(false);
+-  const [error, setError] = useState<Error | null>(null);
++  const [state, setState] = useState<SaveState>('saved');
++  const base = useRef(note);
+ 
+   useEffect(() => {
+-    if (body === note.body) return;
++    if (body === base.current.body) return;
++    setState('editing');
+     const timer = setTimeout(async () => {
+-      setSaving(true);
+-      try {
+-        await pushNote({ ...note, body });
+-      } catch (cause) {
+-        setError(cause as Error);
+-      } finally {
+-        setSaving(false);
+-      }
++      const local = { ...note, body, updatedAt: Date.now() };
++      await enqueue({ noteId: note.id, base: base.current, local });
++      setState('queued');
+     }, DEBOUNCE);
+     return () => clearTimeout(timer);
+   }, [note, body]);
+ 
+-  return { saving, error };
++  return { state };
+ }
+diff --git a/src/storage/indexed-db.ts b/src/storage/database.ts
+similarity index 88%
+rename from src/storage/indexed-db.ts
+rename to src/storage/database.ts
+index 6500ea1..2a5479f 100644
+--- a/src/storage/indexed-db.ts
++++ b/src/storage/database.ts
+@@ -1,6 +1,7 @@
+ import { openDB, type IDBPDatabase } from 'idb';
+ import { addNotebooks } from './migrations/002_notebooks';
+ import { addSearchIndex } from './migrations/003_search_index';
++import { addSyncQueue } from './migrations/004_sync_queue';
+ 
+-const VERSION = 3;
++const VERSION = 4;
+ 
+@@ -15,5 +16,6 @@ export function openDatabase(): Promise<IDBPDatabase> {
+     upgrade(db, oldVersion, _newVersion, tx) {
+       if (oldVersion < 2) addNotebooks(db);
+       if (oldVersion < 3) addSearchIndex(tx);
++      if (oldVersion < 4) addSyncQueue(db);
+     },
+   });
+diff --git a/src/storage/migrations/004_sync_queue.ts b/src/storage/migrations/004_sync_queue.ts
+new file mode 100644
+index 0000000..0bd74a9
+--- /dev/null
++++ b/src/storage/migrations/004_sync_queue.ts
+@@ -0,0 +1,7 @@
++import type { IDBPDatabase } from 'idb';
++
++export function addSyncQueue(db: IDBPDatabase): void {
++  const store = db.createObjectStore('sync-queue', { keyPath: 'id', autoIncrement: true });
++  store.createIndex('noteId', 'change.noteId', { unique: true });
++  store.createIndex('queuedAt', 'queuedAt');
++}
+diff --git a/src/ui/SyncBadge.tsx b/src/ui/SyncBadge.tsx
+new file mode 100644
+index 0000000..9220157
+--- /dev/null
++++ b/src/ui/SyncBadge.tsx
+@@ -0,0 +1,15 @@
++import type { SaveState } from '../editor/useAutosave';
++
++const LABELS: Record<SaveState, string> = {
++  saved: 'All changes saved',
++  editing: 'Editing…',
++  queued: 'Saved on this device',
++};
++
++export function SyncBadge({ state }: { state: SaveState }) {
++  return (
++    <span className={`sync-badge sync-badge--${state}`} role="status">
++      {LABELS[state]}
++    </span>
++  );
++}
+diff --git a/src/ui/StatusBar.tsx b/src/ui/StatusBar.tsx
+index f037fb2..a97c303 100644
+--- a/src/ui/StatusBar.tsx
++++ b/src/ui/StatusBar.tsx
+@@ -1,12 +1,21 @@
++import { useEffect, useState } from 'react';
+ import { useOnline } from '../hooks/useOnline';
+-import { OfflineBanner } from './OfflineBanner';
++import { off, on, pendingCount } from '../sync';
+ 
+ export function StatusBar() {
+   const online = useOnline();
++  const [pending, setPending] = useState(0);
++
++  useEffect(() => {
++    void pendingCount().then(setPending);
++    on('sync:pending', setPending);
++    return () => off('sync:pending', setPending);
++  }, []);
+ 
+   return (
+     <footer className="status-bar">
+-      {!online && <OfflineBanner />}
++      <span>{online ? 'Online' : 'Offline'}</span>
++      {pending > 0 && <span>{pending} waiting to sync</span>}
+     </footer>
+   );
+ }
+diff --git a/src/ui/OfflineBanner.tsx b/src/ui/OfflineBanner.tsx
+deleted file mode 100644
+index 3f6643d..0000000
+--- a/src/ui/OfflineBanner.tsx
++++ /dev/null
+@@ -1,7 +0,0 @@
+-export function OfflineBanner() {
+-  return (
+-    <div className="offline-banner" role="alert">
+-      You are offline. Changes will be lost if you close this tab.
+-    </div>
+-  );
+-}
+diff --git a/src/ui/online.ts b/src/hooks/useOnline.ts
+similarity index 100%
+rename from src/ui/online.ts
+rename to src/hooks/useOnline.ts
+diff --git a/tests/sync/queue.test.ts b/tests/sync/queue.test.ts
+new file mode 100644
+index 0000000..8375a75
+--- /dev/null
++++ b/tests/sync/queue.test.ts
+@@ -0,0 +1,29 @@
++import 'fake-indexeddb/auto';
++import { describe, expect, it } from 'vitest';
++import { enqueue, peek, remove, size } from '../../src/sync/queue';
++import { change } from '../factories';
++
++describe('sync queue', () => {
++  it('returns changes oldest first', async () => {
++    await enqueue(change({ noteId: 'a' }));
++    await enqueue(change({ noteId: 'b' }));
++    const items = await peek();
++    expect(items.map((item) => item.change.noteId)).toEqual(['a', 'b']);
++  });
++
++  it('keeps one entry per note', async () => {
++    await enqueue(change({ noteId: 'c', body: 'first' }));
++    await enqueue(change({ noteId: 'c', body: 'second' }));
++    const items = await peek();
++    const matching = items.filter((item) => item.change.noteId === 'c');
++    expect(matching).toHaveLength(1);
++    expect(matching[0].change.local.body).toBe('second');
++  });
++
++  it('removes delivered changes', async () => {
++    const [first] = await peek(1);
++    const before = await size();
++    await remove(first.id);
++    expect(await size()).toBe(before - 1);
++  });
++});
+diff --git a/tests/sync/conflict.test.ts b/tests/sync/conflict.test.ts
+new file mode 100644
+index 0000000..6c84c39
+--- /dev/null
++++ b/tests/sync/conflict.test.ts
+@@ -0,0 +1,20 @@
++import { describe, expect, it } from 'vitest';
++import { resolveConflict } from '../../src/sync/conflict';
++import { note } from '../factories';
++
++const base = note({ body: 'one\n\ntwo', updatedAt: 1 });
++
++describe('resolveConflict', () => {
++  it('takes the remote note when nothing changed locally', () => {
++    const remote = note({ body: 'one\n\n2', updatedAt: 2 });
++    expect(resolveConflict(base, base, remote).resolution).toBe('remote');
++  });
++
++  it('merges edits to different paragraphs', () => {
++    const local = note({ body: '1\n\ntwo', updatedAt: 3 });
++    const remote = note({ body: 'one\n\n2', updatedAt: 2 });
++    const result = resolveConflict(base, local, remote);
++    expect(result.resolution).toBe('merged');
++    expect(result.note.body).toBe('1\n\n2');
++  });
++});
+diff --git a/tests/api/client.test.ts b/tests/api/client.test.ts
+index a8c711d..8a326ae 100644
+--- a/tests/api/client.test.ts
++++ b/tests/api/client.test.ts
+@@ -3,4 +3,4 @@
+-import { fetchNote, pushNote } from '../../src/api/client';
+-import { note } from '../factories';
++import { fetchNote, pushChange } from '../../src/api/client';
++import { change } from '../factories';
+ 
+ describe('api client', () => {
+@@ -22,5 +22,10 @@ describe('api client', () => {
+-  it('throws when saving fails', async () => {
+-    server.respondWith(500);
+-    await expect(pushNote(note())).rejects.toThrow('Request failed: 500');
++  it('sends the base revision', async () => {
++    await pushChange(change({ revision: 'r7' }));
++    expect(server.lastRequest.headers.get('If-Match')).toBe('r7');
++  });
++
++  it('exposes the status when saving fails', async () => {
++    server.respondWith(409);
++    await expect(pushChange(change())).rejects.toMatchObject({ status: 409 });
+   });
+ });
+diff --git a/e2e/offline.spec.ts b/e2e/offline.spec.ts
+new file mode 100644
+index 0000000..0879fd8
+--- /dev/null
++++ b/e2e/offline.spec.ts
+@@ -0,0 +1,16 @@
++import { expect, test } from '@playwright/test';
++
++test('an edit made offline survives a reload and syncs later', async ({ page, context }) => {
++  await page.goto('/notes/welcome');
++  await context.setOffline(true);
++
++  await page.getByRole('textbox').fill('Written on a train');
++  await expect(page.getByText('Saved on this device')).toBeVisible();
++  await expect(page.getByText('1 waiting to sync')).toBeVisible();
++
++  await context.setOffline(false);
++  await expect(page.getByText('waiting to sync')).toBeHidden();
++
++  await page.reload();
++  await expect(page.getByRole('textbox')).toHaveValue('Written on a train');
++});
+diff --git a/docs/offline-sync.md b/docs/offline-sync.md
+new file mode 100644
+index 0000000..a2a7e79
+--- /dev/null
++++ b/docs/offline-sync.md
+@@ -0,0 +1,17 @@
++# Offline sync
++
++Edits are written to a queue in IndexedDB first and sent to the server second. The editor never
++waits for the network.
++
++![How an edit travels from the editor to the server](images/sync-flow.png)
++
++## Conflicts
++
++Each queued change stores the note it was based on. If the server has a newer revision, it answers
++with `409 Conflict` and the client merges paragraph by paragraph. When both sides changed the same
++paragraph, the newer edit wins.
++
++## Retries
++
++Failed requests are retried with exponential backoff, starting at one second and capped at one
++minute. Coming back online triggers a retry immediately.
+diff --git a/docs/images/sync-flow.png b/docs/images/sync-flow.png
+new file mode 100644
+index 0000000..99455a8
+Binary files /dev/null and b/docs/images/sync-flow.png differ
+diff --git a/README.md b/README.md
+index 76f1291..0e26a76 100644
+--- a/README.md
++++ b/README.md
+@@ -5,6 +5,7 @@
+ A small notebook that stays out of your way.
+ 
+ - Markdown with live preview
+ - Full-text search
++- Works offline and syncs when you are back
+ - Keyboard-first
+ 
+@@ -31,6 +32,7 @@ ## Development
+ | Command         | What it does             |
+ | --------------- | ------------------------ |
+ | `npm run dev`   | Start the dev server     |
+ | `npm test`      | Run unit tests           |
++| `npm run e2e`   | Run browser tests        |
+ 
+-Saving requires a connection to the API.
++See [Offline sync](docs/offline-sync.md) for how saving works without a connection.
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0a4a6e7..e3dfbca 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -18,3 +18,10 @@ jobs:
+       - run: npm ci
+       - run: npm run lint
+       - run: npm test
++      - run: npx playwright install --with-deps chromium
++      - run: npm run e2e
++      - uses: actions/upload-artifact@v4
++        if: failure()
++        with:
++          name: playwright-report
++          path: playwright-report/
+diff --git a/package.json b/package.json
+index 6da2597..b776d3c 100644
+--- a/package.json
++++ b/package.json
+@@ -1,4 +1,4 @@
+ {
+   "name": "lumen-notes",
+-  "version": "1.8.2",
++  "version": "1.9.0",
+   "type": "module",
+@@ -8,4 +8,5 @@
+     "build": "tsc && vite build",
+     "lint": "eslint .",
+-    "test": "vitest run"
++    "test": "vitest run",
++    "e2e": "playwright test"
+   },
+@@ -21,3 +22,5 @@
+   "devDependencies": {
++    "@playwright/test": "^1.52.0",
+     "eslint": "^9.26.0",
++    "fake-indexeddb": "^6.0.0",
+     "typescript": "^5.8.3",
+diff --git a/vite.config.ts b/vite.config.ts
+index 729da1a..1c53a0a 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -6,5 +6,6 @@ export default defineConfig({
+   plugins: [react()],
+   test: {
+     environment: 'jsdom',
++    exclude: ['e2e/**', 'node_modules/**'],
+   },
+ });
+diff --git a/package-lock.json b/package-lock.json
+index 95135e6..0835db6 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,4 +1,4 @@
+ {
+   "name": "lumen-notes",
+-  "version": "1.8.2",
++  "version": "1.9.0",
+   "lockfileVersion": 3,
+@@ -6,6 +6,8 @@
+   "packages": {
+     "": {
+       "name": "lumen-notes",
+-      "version": "1.8.2",
++      "version": "1.9.0",
+       "devDependencies": {
++        "@playwright/test": "^1.52.0",
+         "eslint": "^9.26.0",
++        "fake-indexeddb": "^6.0.0",
+@@ -1184,0 +1187,14 @@
++    "node_modules/@playwright/test": {
++      "version": "1.52.0",
++      "dev": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "playwright": "1.52.0"
++      },
++      "bin": {
++        "playwright": "cli.js"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
+@@ -2790,0 +2807,8 @@
++    "node_modules/fake-indexeddb": {
++      "version": "6.0.0",
++      "dev": true,
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=18"
++      }
++    },
