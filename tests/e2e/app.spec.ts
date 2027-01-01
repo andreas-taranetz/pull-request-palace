@@ -184,6 +184,40 @@ test('works by touch in portrait and landscape without sideways scrolling', asyn
   }
 });
 
+test('reopening the current file from the list keeps the place in the diff', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await openDemo(page);
+  const entry = page.getByRole('button', { name: /worker\.ts/ });
+  await entry.tap();
+  await page.getByRole('button', { name: 'Next', exact: true }).tap();
+  const stage = page.locator('.stage');
+  const scrolled = await stage.evaluate((element) => {
+    element.scrollBy(0, 150);
+    return element.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(150);
+
+  await page.getByRole('button', { name: 'Files' }).tap();
+  await entry.tap();
+  await expect(currentHunk(page)).toHaveAccessibleName('Hunk 2 of 4');
+  expect(await stage.evaluate((element) => element.scrollTop)).toBe(scrolled);
+});
+
+test('copied code leaves out labels for screen readers', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await openDemo(page);
+  await page.getByRole('button', { name: /worker\.ts/ }).click();
+  const copied = await page.locator('.file').evaluate((element) => {
+    getSelection()!.selectAllChildren(element);
+    return getSelection()!.toString();
+  });
+  expect(copied).toContain('import');
+  expect(copied).not.toMatch(/Added:|Deleted:/);
+});
+
 test('every diff line shows a line number on a phone', async ({ page, isMobile }) => {
   test.skip(!isMobile);
   await openDemo(page);

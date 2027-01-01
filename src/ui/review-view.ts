@@ -37,7 +37,10 @@ export function createReviewView({ changeSet, storage, onLeave }: ReviewOptions)
   const stage = h('main', { className: 'stage' });
   const help = createShortcutHelp();
   const fileList = createFileList(groups, review, (path) => {
-    goTo({ path, hunk: 0 });
+    if (path !== position.path) return goTo({ path, hunk: 0 });
+    // On phones this only returns from the file list, so keep the reader's place.
+    element.dataset.pane = 'diff';
+    diff?.focusHunk(position.hunk, { scroll: false });
   });
   const reviewButton = h('button', {
     type: 'button',

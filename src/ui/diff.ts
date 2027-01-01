@@ -48,7 +48,7 @@ export interface FileDiffView {
   element: HTMLElement;
   /** Applies the current review state and marks the current hunk without rebuilding the diff. */
   update(currentHunk: number): void;
-  focusHunk(index: number): void;
+  focusHunk(index: number, options?: { scroll: boolean }): void;
 }
 
 interface FileDiffOptions {
@@ -136,10 +136,10 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         else section.element.removeAttribute('aria-current');
       });
     },
-    focusHunk(index) {
+    focusHunk(index, { scroll } = { scroll: true }) {
       const section = sections[index]?.element;
       section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ block: 'start' });
+      if (scroll) section?.scrollIntoView({ block: 'start' });
     },
   };
 }
