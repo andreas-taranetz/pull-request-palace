@@ -18,13 +18,15 @@ export interface ReviewProgress {
  * The things that can be checked off in a file. A file without hunks (binary, pure rename)
  * still has to be reviewed, so it counts as a single unit.
  */
-export function reviewUnits(file: FileChange, headSha: string): string[] {
-  if (file.hunks.length > 0) {
-    // The unseen rest of a cut-off patch can change too, so any new content reopens the file.
-    const suffix = file.patchTruncated ? `@${file.contentId ?? headSha}` : '';
-    return file.hunks.map((hunk) => hunk.fingerprint + suffix);
-  }
-  return [`file:${file.status}:${file.previousPath ?? ''}:${file.contentId ?? headSha}`];
+export function reviewUnits(file: FileChange, { headSha, baseBranch }: ChangeSet): string[] {
+  const hunks = file.hunks.map((hunk) => hunk.fingerprint);
+  if (hunks.length > 0 && !file.patchTruncated) return hunks;
+  // Part of the change is not visible here, so anything that could alter it reopens the file:
+  // new content, another base branch, or a different size of the change.
+  const unseen = `${file.contentId ?? headSha}:${baseBranch}:+${file.additions}-${file.deletions}`;
+  return hunks.length > 0
+    ? hunks.map((fingerprint) => `${fingerprint}@${unseen}`)
+    : [`file:${file.status}:${file.previousPath ?? ''}:${unseen}`];
 }
 
 /** Tracks reviewed hunks. File state is always derived, so the two can never disagree. */
@@ -39,7 +41,7 @@ export class ReviewState {
     this.#changeSet = changeSet;
     this.#storage = storage;
     for (const file of changeSet.files) {
-      this.#units.set(file.path, reviewUnits(file, changeSet.headSha));
+      this.#units.set(file.path, reviewUnits(file, changeSet));
       this.#reviewed.set(file.path, new Set());
     }
     this.#loadStored();

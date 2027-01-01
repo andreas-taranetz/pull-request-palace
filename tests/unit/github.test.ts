@@ -282,8 +282,8 @@ describe('mapFile', () => {
   });
 
   it('recognises a cut-off patch and reopens it when the unseen part changes', () => {
-    const changeSet = (sha: string) => ({
-      ...mapPullRequest(pull()),
+    const changeSet = (sha: string, ref = 'main') => ({
+      ...mapPullRequest(pull({ base: { ...pull().base, ref } })),
       files: [mapFile(fileResponse({ additions: 500, sha }))],
       threads: [],
       checks: [],
@@ -299,6 +299,9 @@ describe('mapFile', () => {
     new ReviewState(before, storage).setFileReviewed('src/upload.ts', true);
     expect(new ReviewState(changeSet('v1'), storage).isFileReviewed('src/upload.ts')).toBe(true);
     expect(new ReviewState(changeSet('v2'), storage).reviewedCount('src/upload.ts')).toBe(0);
+    expect(new ReviewState(changeSet('v1', 'next'), storage).reviewedCount('src/upload.ts')).toBe(
+      0,
+    );
   });
 });
 
