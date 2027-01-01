@@ -1,6 +1,10 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import type { FileResponse, PullRequestResponse } from '../../src/providers/github/responses';
-import { checkRuns, comments, fileResponse, files, pull } from '../fixtures/github';
+import type {
+  FileResponse,
+  PullRequestResponse,
+  ReviewCommentResponse,
+} from '../../src/providers/github/responses';
+import { checkRuns, comment, comments, fileResponse, files, pull } from '../fixtures/github';
 
 const PR_URL = 'https://github.com/octo-org/uploader/pull/7';
 const SHARE_LINK = `./?pr=${encodeURIComponent(PR_URL)}`;
@@ -14,6 +18,7 @@ const CORS = {
 interface Repository {
   pull?: PullRequestResponse;
   files?: FileResponse[];
+  comments?: ReviewCommentResponse[];
   /** Replaces the answer to every request, for error states. */
   reply?: (route: Route) => Promise<void>;
 }
@@ -32,7 +37,7 @@ async function mockGitHub(page: Page, repository: Repository = {}): Promise<Repo
       const link = `<https://api.github.com/x?per_page=100&page=${last}>; rel="last"`;
       return send(all.slice((number - 1) * 100, number * 100), last > 1 ? { link } : {});
     }
-    if (url.pathname.endsWith('/comments')) return send(comments);
+    if (url.pathname.endsWith('/comments')) return send(repository.comments ?? comments);
     if (url.pathname.endsWith('/check-runs'))
       return send({ total_count: 4, check_runs: checkRuns });
     return send(repository.pull ?? pull());
@@ -284,10 +289,14 @@ test('shows the start of a huge hunk first', async ({ page }) => {
   const patch = `@@ -0,0 +1,4000 @@\n${lines.join('\n')}`;
   await mockGitHub(page, {
     files: [fileResponse({ status: 'added', additions: 4000, deletions: 0, patch })],
+    comments: [comment(1, { line: 3500 })],
   });
   await page.goto(SHARE_LINK);
   await openFile(page, /upload\.ts/);
   await expect(page.locator('.line')).toHaveCount(3000);
+  await expect(page.locator('.file-threads')).toContainText('On line 3500');
   await page.getByRole('button', { name: 'Show the other 1000 lines of this hunk' }).click();
   await expect(page.locator('.line')).toHaveCount(4000);
+  await expect(page.locator('.thread-row')).toContainText('On line 3500');
+  await expect(page.locator('.file-threads')).toHaveCount(0);
 });

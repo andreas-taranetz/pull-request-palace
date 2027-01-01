@@ -87,13 +87,13 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
     onchange: () => onToggleFile(fileCheckbox.checked),
   });
 
-  const unplaced = new Set(threads);
+  const unplaced = new Map(threads.map((thread) => [thread, createThread(thread)]));
   const createRows = (line: DiffLine): HTMLElement[] => {
-    const anchored = [...unplaced].filter((thread) => isAnchor(line, thread));
-    for (const thread of anchored) unplaced.delete(thread);
+    const anchored = [...unplaced].filter(([thread]) => isAnchor(line, thread));
+    for (const [thread] of anchored) unplaced.delete(thread);
     const row = createLine(line);
     if (anchored.length === 0) return [row];
-    const cell = h('td', { colSpan: 4 }, ...anchored.map((thread) => createThread(thread)));
+    const cell = h('td', { colSpan: 4 }, ...anchored.map(([, element]) => element));
     return [row, h('tr', { className: 'thread-row' }, cell)];
   };
 
@@ -110,8 +110,10 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         type: 'button',
         className: 'button more-lines',
         onclick: () => {
-          body.append(...hunk.lines.slice(shown).map(createLine));
+          // Threads on these lines move up here from the end of the file.
+          body.append(...hunk.lines.slice(shown).flatMap(createRows));
           more.remove();
+          if (unplaced.size === 0) otherThreads.remove();
         },
       },
       `Show ${shown > 0 ? 'the other ' : ''}${plural(hunk.lines.length - shown, 'line')} of this hunk`,
@@ -161,6 +163,13 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
 
   const sections = file.hunks.length > 0 ? file.hunks.map(createSection) : [createSection(null, 0)];
 
+  const otherThreads = h(
+    'section',
+    { className: 'file-threads', attrs: { 'aria-label': 'Other comments on this file' } },
+    h('h3', {}, 'Other comments on this file'),
+    ...unplaced.values(),
+  );
+
   const header = h(
     'header',
     { className: 'file-header' },
@@ -188,13 +197,7 @@ export function createFileDiff(options: FileDiffOptions): FileDiffView {
         'The diff is cut off here because it is too long. ',
         !!file.url && externalLink(file.url, 'See the rest on GitHub'),
       ),
-    unplaced.size > 0 &&
-      h(
-        'section',
-        { className: 'file-threads', attrs: { 'aria-label': 'Other comments on this file' } },
-        h('h3', {}, 'Other comments on this file'),
-        ...[...unplaced].map((thread) => createThread(thread)),
-      ),
+    unplaced.size > 0 && otherThreads,
   );
 
   return {
