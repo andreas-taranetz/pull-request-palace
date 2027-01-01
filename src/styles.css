@@ -573,6 +573,12 @@ h1:focus {
   content: attr(data-number);
 }
 
+/* Labels inside a code cell are not part of the code, so copying skips them. */
+.line-text > span {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .line-sign {
   width: 2.5em;
   text-align: center;
