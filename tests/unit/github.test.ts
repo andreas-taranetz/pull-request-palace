@@ -129,7 +129,17 @@ describe('GitHub provider', () => {
     );
     expect(changeSet.files).toHaveLength(4);
     expect(changeSet.incomplete?.threads).toContain('couldn’t be loaded');
-    expect(changeSet.incomplete?.checks).toContain('Checks: read');
+    expect(changeSet.incomplete?.checks).toContain('fine-grained tokens');
+  });
+
+  it('keeps check runs when only the commit statuses are missing', async () => {
+    const { checks, incomplete } = await load(
+      server({ '/status': () => failure(403) }),
+      'github_pat_secret',
+    );
+    expect(checks).toHaveLength(4);
+    expect(incomplete?.checks).toContain('commit statuses');
+    expect(incomplete?.checks).not.toContain('check runs');
   });
 
   it('requests comments and checks only once all files are there', async () => {

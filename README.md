@@ -16,7 +16,7 @@ You can open any public GitHub pull request, or the bundled demo, and review it 
 
 Paste a link such as `https://github.com/owner/repo/pull/123`, or `owner/repo#123`. The address of an open pull request (`?pr=<link>`) can be shared and opens it for others too.
 
-The data comes straight from `api.github.com`. Opening a pull request takes at least four requests, and GitHub allows 60 per hour and network without a token.
+The data comes straight from `api.github.com`. Opening a pull request takes at least five requests, and GitHub allows 60 per hour and network without a token.
 
 ### Access token
 
@@ -27,7 +27,7 @@ A token is optional. It opens private pull requests and raises the limit. Create
 - Pull requests
 - Commit statuses (for CI services that publish them instead of check runs)
 
-The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. If a private pull request's token lacks the optional Checks or Commit statuses permission, the pull request still opens and says which CI evidence is missing.
+The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. GitHub doesn't let fine-grained tokens read check runs of private repositories, which include GitHub Actions results. Those pull requests open without them, and the app says so.
 
 ### Limits
 

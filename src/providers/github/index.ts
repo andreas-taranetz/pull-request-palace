@@ -41,11 +41,12 @@ export function createGitHubProvider(
   const api = createGitHubApi(getToken, fetchFn);
 
   const explain =
-    (forbidden: string) =>
+    (what: string, forbidden: string) =>
     ({ kind }: LoadError): string => {
-      if (kind === 'rate-limit') return 'GitHub’s request limit was reached before they loaded.';
+      if (kind === 'rate-limit')
+        return `GitHub’s request limit was reached before the ${what} loaded.`;
       if (getToken() && (kind === 'forbidden' || kind === 'not-found')) return forbidden;
-      return 'They couldn’t be loaded. Reload the page to try again.';
+      return `The ${what} couldn’t be loaded. Reload the page to try again.`;
     };
 
   return {
@@ -65,7 +66,7 @@ export function createGitHubProvider(
       const [comments, runs, statuses] = await Promise.all([
         optional(
           api.getAll(`${pullPath}/comments`, (page: ReviewCommentResponse[]) => page, signal),
-          explain('The access token may not read them.'),
+          explain('comments', 'The access token may not read the comments.'),
         ),
         optional(
           api.getAll(
@@ -73,7 +74,10 @@ export function createGitHubProvider(
             (page: CheckRunsResponse) => page.check_runs,
             signal,
           ),
-          explain('The token may not have “Checks: read” permission.'),
+          explain(
+            'check runs',
+            'GitHub doesn’t let fine-grained tokens read check runs of private repositories, which include GitHub Actions results.',
+          ),
         ),
         optional(
           api.getAll(
@@ -81,7 +85,10 @@ export function createGitHubProvider(
             (page: CombinedStatusResponse) => page.statuses,
             signal,
           ),
-          explain('The token may not have “Commit statuses: read” permission.'),
+          explain(
+            'commit statuses',
+            'To see commit statuses, the access token needs read access to Commit statuses.',
+          ),
         ),
       ]);
       const changeSet = mapPullRequest(pull);
