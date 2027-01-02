@@ -1,5 +1,6 @@
 import type {
   CheckRunResponse,
+  CommitStatusResponse,
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
@@ -113,6 +114,23 @@ export const checkRun = (
   html_url: `https://github.com/octo-org/uploader/runs/${name}`,
   ...overrides,
 });
+
+export const statuses: CommitStatusResponse[] = [
+  {
+    id: 20,
+    context: 'external/security',
+    state: 'error',
+    description: 'Scan could not start',
+    target_url: 'https://ci.example/build/20',
+  },
+  {
+    id: 21,
+    context: 'external/preview',
+    state: 'pending',
+    description: null,
+    target_url: null,
+  },
+];
 
 export const checkRuns: CheckRunResponse[] = [
   checkRun('build', 'success'),

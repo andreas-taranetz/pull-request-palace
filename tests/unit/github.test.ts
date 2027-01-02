@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ReviewState } from '../../src/core/review';
 import { createGitHubProvider } from '../../src/providers/github';
-import { mapCheck, mapFile, mapPullRequest, mapThreads } from '../../src/providers/github/map';
+import {
+  mapCheck,
+  mapFile,
+  mapPullRequest,
+  mapStatus,
+  mapThreads,
+} from '../../src/providers/github/map';
 import type { FileResponse } from '../../src/providers/github/responses';
 import { LoadError } from '../../src/providers/provider';
 import {
@@ -13,6 +19,7 @@ import {
   files,
   HEAD_SHA,
   pull,
+  statuses,
 } from '../fixtures/github';
 
 const reference = { owner: 'octo-org', repo: 'uploader', number: 7 };
@@ -31,6 +38,7 @@ function server(overrides: Record<string, (url: URL) => Reply> = {}) {
     '/files': () => json(files),
     '/comments': () => json(comments),
     '/check-runs': () => json({ total_count: 4, check_runs: checkRuns }),
+    '/status': () => json({ state: 'failure', statuses }),
     ...overrides,
   };
   return vi.fn<typeof fetch>(async (input) => {
@@ -65,7 +73,7 @@ describe('GitHub provider', () => {
     });
     expect(changeSet.files.map(({ path }) => path)).toEqual(files.map(({ filename }) => filename));
     expect(changeSet.threads).toHaveLength(3);
-    expect(changeSet.checks).toHaveLength(4);
+    expect(changeSet.checks).toHaveLength(6);
     for (const [url] of fetchFn.mock.calls) expect(String(url)).toMatch(/^https:\/\/api\.github/);
   });
 
@@ -121,7 +129,7 @@ describe('GitHub provider', () => {
     );
     expect(changeSet.files).toHaveLength(4);
     expect(changeSet.incomplete?.threads).toContain('couldn’t be loaded');
-    expect(changeSet.incomplete?.checks).toContain('fine-grained tokens');
+    expect(changeSet.incomplete?.checks).toContain('Checks: read');
   });
 
   it('requests comments and checks only once all files are there', async () => {
@@ -131,7 +139,7 @@ describe('GitHub provider', () => {
     const paths = fetchFn.mock.calls.map(([url]) =>
       new URL(String(url)).pathname.split('/').at(-1),
     );
-    expect(paths).toEqual(['7', 'files', 'files', 'files', 'comments', 'check-runs']);
+    expect(paths).toEqual(['7', 'files', 'files', 'files', 'comments', 'check-runs', 'status']);
   });
 
   it('doesn’t blame a token when there is none', async () => {
@@ -364,6 +372,22 @@ describe('mapThreads', () => {
 
   it('drops links that are not web addresses', () => {
     expect(mapThreads([comment(1, { html_url: 'javascript:alert(1)' })])[0]!.url).toBeUndefined();
+  });
+});
+
+describe('mapStatus', () => {
+  it.each([
+    ['success', 'success'],
+    ['pending', 'running'],
+    ['failure', 'failure'],
+    ['error', 'failure'],
+  ] as const)('maps %s to %s', (state, result) => {
+    expect(mapStatus({ ...statuses[0]!, state }).status).toBe(result);
+  });
+
+  it('uses a separate ID namespace from check runs', () => {
+    expect(mapStatus(statuses[0]!).id).toBe('status:20');
+    expect(mapCheck(checkRun('a', 'success', { id: 20 })).id).toBe('check:20');
   });
 });
 

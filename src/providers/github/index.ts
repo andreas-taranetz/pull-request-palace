@@ -1,9 +1,10 @@
 import { LoadError, type ChangeSetProvider } from '../provider';
 import { createGitHubApi } from './api';
-import { mapCheck, mapFile, mapPullRequest, mapThreads } from './map';
+import { mapCheck, mapFile, mapPullRequest, mapStatus, mapThreads } from './map';
 import type { PullRequestReference } from './reference';
 import type {
   CheckRunsResponse,
+  CombinedStatusResponse,
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
@@ -61,7 +62,7 @@ export function createGitHubProvider(
       const pullPath = `${repository}/pulls/${number}`;
       // The diff comes first, so that near the rate limit the extras can't use up its requests.
       const files = await api.getAll(`${pullPath}/files`, (page: FileResponse[]) => page, signal);
-      const [comments, runs] = await Promise.all([
+      const [comments, runs, statuses] = await Promise.all([
         optional(
           api.getAll(`${pullPath}/comments`, (page: ReviewCommentResponse[]) => page, signal),
           explain('The access token may not read them.'),
@@ -72,9 +73,15 @@ export function createGitHubProvider(
             (page: CheckRunsResponse) => page.check_runs,
             signal,
           ),
-          explain(
-            'GitHub doesn’t let fine-grained tokens read the checks of private repositories.',
+          explain('The token may not have “Checks: read” permission.'),
+        ),
+        optional(
+          api.getAll(
+            `${repository}/commits/${pull.head.sha}/status`,
+            (page: CombinedStatusResponse) => page.statuses,
+            signal,
           ),
+          explain('The token may not have “Commit statuses: read” permission.'),
         ),
       ]);
       const changeSet = mapPullRequest(pull);
@@ -88,10 +95,12 @@ export function createGitHubProvider(
         ...changeSet,
         files: mappedFiles,
         threads: mapThreads(comments.items),
-        checks: runs.items.map(mapCheck),
+        checks: [...runs.items.map(mapCheck), ...statuses.items.map(mapStatus)],
         incomplete: {
           ...(comments.problem && { threads: comments.problem }),
-          ...(runs.problem && { checks: runs.problem }),
+          ...(runs.problem || statuses.problem
+            ? { checks: [runs.problem, statuses.problem].filter(Boolean).join(' ') }
+            : {}),
         },
       };
     },

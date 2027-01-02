@@ -63,6 +63,18 @@ export interface CheckRunResponse {
   html_url: string | null;
 }
 
+export interface CommitStatusResponse {
+  id: number;
+  context: string;
+  state: 'error' | 'failure' | 'pending' | 'success';
+  description: string | null;
+  target_url: string | null;
+}
+
+export interface CombinedStatusResponse {
+  statuses: CommitStatusResponse[];
+}
+
 export interface CheckRunsResponse {
   total_count: number;
   check_runs: CheckRunResponse[];

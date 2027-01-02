@@ -25,8 +25,9 @@ A token is optional. It opens private pull requests and raises the limit. Create
 - Metadata
 - Contents
 - Pull requests
+- Commit statuses (for CI services that publish them instead of check runs)
 
-The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. GitHub doesn't let fine-grained tokens read the checks of private repositories, so those pull requests open without them.
+The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. If a private pull request's token lacks the optional Checks or Commit statuses permission, the pull request still opens and says which CI evidence is missing.
 
 ### Limits
 

@@ -2,6 +2,7 @@ import type { Actor, ChangeSet, Check, FileChange, Hunk, ReviewThread } from '..
 import { parsePatch } from '../../core/patch';
 import type {
   CheckRunResponse,
+  CommitStatusResponse,
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
@@ -133,8 +134,16 @@ const CONCLUSIONS: Record<string, Check['status']> = {
   stale: 'stale',
 };
 
+export const mapStatus = (status: CommitStatusResponse): Check => ({
+  id: `status:${status.id}`,
+  name: status.context,
+  status:
+    status.state === 'error' ? 'failure' : status.state === 'pending' ? 'running' : status.state,
+  ...webUrl(status.target_url),
+});
+
 export const mapCheck = (run: CheckRunResponse): Check => ({
-  id: String(run.id),
+  id: `check:${run.id}`,
   name: run.name,
   status:
     run.status === 'completed'

@@ -4,7 +4,15 @@ import type {
   PullRequestResponse,
   ReviewCommentResponse,
 } from '../../src/providers/github/responses';
-import { checkRuns, comment, comments, fileResponse, files, pull } from '../fixtures/github';
+import {
+  checkRuns,
+  comment,
+  comments,
+  fileResponse,
+  files,
+  pull,
+  statuses,
+} from '../fixtures/github';
 
 const PR_URL = 'https://github.com/octo-org/uploader/pull/7';
 const SHARE_LINK = `./?pr=${encodeURIComponent(PR_URL)}`;
@@ -40,6 +48,7 @@ async function mockGitHub(page: Page, repository: Repository = {}): Promise<Repo
     if (url.pathname.endsWith('/comments')) return send(repository.comments ?? comments);
     if (url.pathname.endsWith('/check-runs'))
       return send({ total_count: 4, check_runs: checkRuns });
+    if (url.pathname.endsWith('/status')) return send({ state: 'failure', statuses });
     return send(repository.pull ?? pull());
   });
   return repository;
@@ -81,7 +90,7 @@ test('opens a pull request from the link field, talking only to GitHub', async (
   await expect(page.getByRole('region', { name: 'Description' })).not.toContainText('<!--');
   const others = requests.filter((url) => !url.startsWith(baseURL!));
   expect(others.every((url) => url.startsWith('https://api.github.com/repos/'))).toBe(true);
-  expect(others).toHaveLength(4);
+  expect(others).toHaveLength(5);
   expect(await context.cookies()).toEqual([]);
 
   await page.goBack();
@@ -131,7 +140,7 @@ test('summarizes checks', async ({ page }) => {
   await mockGitHub(page);
   await page.goto(SHARE_LINK);
   const checks = page.locator('.checks');
-  await expect(checks.locator('summary')).toContainText('1 failed, 1 running, 2 passed');
+  await expect(checks.locator('summary')).toContainText('2 failed, 2 running, 2 passed');
   await expect(checks.getByRole('listitem').first()).toContainText('e2efailed');
   await expect(checks.getByRole('link', { name: 'build' })).toHaveAttribute('href', /runs\/build$/);
 });
