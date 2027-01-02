@@ -7,7 +7,8 @@ export interface PullRequestReference {
 export type ParseResult =
   { ok: true; reference: PullRequestReference } | { ok: false; message: string };
 
-const OWNER = /^[a-z\d][a-z\d_-]{0,99}$/i;
+/** GitHub usernames: letters, digits and inner hyphens, at most 39 characters. */
+const OWNER = /^(?!.*-$)[a-z\d][a-z\d-]{0,38}$/i;
 const REPO = /^(?!\.{1,2}$)[\w.-]{1,100}$/;
 const SHORTHAND = /^([^/\s#]+)\/([^/\s#]+)#(\d+)$/;
 const EXAMPLE = 'https://github.com/owner/repo/pull/123';

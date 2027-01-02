@@ -49,6 +49,19 @@ describe('parsePatch', () => {
   });
 });
 
+it('gives a hunk a new fingerprint when only line endings change', () => {
+  const [before] = parsePatch('@@ -1 +1 @@\n-a\n+b');
+  const [after] = parsePatch('@@ -1 +1 @@\n-a\n+b\r');
+  expect(after!.fingerprint).not.toBe(before!.fingerprint);
+});
+
+it('gives a hunk a new fingerprint when only the final newline changes', () => {
+  const patch = '@@ -1 +1 @@\n-a\n+b';
+  const [before] = parsePatch(patch);
+  const [after] = parsePatch(`${patch}\n\\ No newline at end of file`);
+  expect(after!.fingerprint).not.toBe(before!.fingerprint);
+});
+
 describe('parseGitDiff', () => {
   it('reads renames and binary files', () => {
     const files = parseGitDiff(

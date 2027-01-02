@@ -18,9 +18,15 @@ export interface ReviewProgress {
  * The things that can be checked off in a file. A file without hunks (binary, pure rename)
  * still has to be reviewed, so it counts as a single unit.
  */
-export function reviewUnits(file: FileChange, headSha: string): string[] {
-  if (file.hunks.length > 0) return file.hunks.map((hunk) => hunk.fingerprint);
-  return [`file:${file.status}:${file.previousPath ?? ''}:${file.contentId ?? headSha}`];
+export function reviewUnits(file: FileChange, { headSha, baseBranch }: ChangeSet): string[] {
+  const hunks = file.hunks.map((hunk) => hunk.fingerprint);
+  if (hunks.length > 0 && !file.patchTruncated) return hunks;
+  // Part of the change is not visible here, so anything that could alter it reopens the file:
+  // new content, another base branch, or a different size of the change.
+  const unseen = `${file.contentId ?? headSha}:${baseBranch}:+${file.additions}-${file.deletions}`;
+  return hunks.length > 0
+    ? hunks.map((fingerprint) => `${fingerprint}@${unseen}`)
+    : [`file:${file.status}:${file.previousPath ?? ''}:${unseen}`];
 }
 
 /** Tracks reviewed hunks. File state is always derived, so the two can never disagree. */
@@ -35,7 +41,7 @@ export class ReviewState {
     this.#changeSet = changeSet;
     this.#storage = storage;
     for (const file of changeSet.files) {
-      this.#units.set(file.path, reviewUnits(file, changeSet.headSha));
+      this.#units.set(file.path, reviewUnits(file, changeSet));
       this.#reviewed.set(file.path, new Set());
     }
     this.#loadStored();
@@ -98,8 +104,8 @@ export class ReviewState {
     try {
       const value = this.#storage?.getItem(this.#key) ?? null;
       if (value === null || value === this.#lastStored) return;
-      this.#lastStored = value;
       const stored = (JSON.parse(value) as { reviewed?: Record<string, unknown> } | null)?.reviewed;
+      this.#lastStored = value;
       for (const [path, units] of this.#units) {
         const saved = stored?.[path];
         const known = Array.isArray(saved) ? saved : [];
@@ -111,10 +117,25 @@ export class ReviewState {
     }
   }
 
+  /** Marks for hunks of another revision, which a tab opened before or after a push has saved. */
+  #unknownMarks(): StoredReview['reviewed'] {
+    const stored = JSON.parse(this.#lastStored ?? 'null') as Partial<StoredReview> | null;
+    // Without a prototype, because a file can be called `constructor`.
+    const unknown = Object.create(null) as StoredReview['reviewed'];
+    for (const [path, units] of Object.entries(stored?.reviewed ?? {})) {
+      const known = this.#units.get(path) ?? [];
+      const others = Array.isArray(units) ? units.filter((unit) => !known.includes(unit)) : [];
+      if (others.length > 0) unknown[path] = others;
+    }
+    return unknown;
+  }
+
   #write(): void {
-    const reviewed: StoredReview['reviewed'] = {};
-    for (const [path, units] of this.#reviewed) if (units.size > 0) reviewed[path] = [...units];
     try {
+      const reviewed = this.#unknownMarks();
+      for (const [path, units] of this.#reviewed) {
+        if (units.size > 0) reviewed[path] = [...(reviewed[path] ?? []), ...units];
+      }
       const review: StoredReview = { headSha: this.#changeSet.headSha, reviewed };
       const value = JSON.stringify(review);
       this.#storage?.setItem(this.#key, value);

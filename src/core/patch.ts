@@ -11,12 +11,11 @@ function hash(text: string): string {
   return (value >>> 0).toString(16).padStart(8, '0');
 }
 
-const MARKERS = { context: ' ', addition: '+', deletion: '-' } as const;
-
-function addFingerprints(hunks: Hunk[]): void {
+/** `rawLines` has the unparsed lines per hunk, which still show a change of line endings. */
+function addFingerprints(hunks: Hunk[], rawLines: string[][]): void {
   const seen = new Map<string, number>();
-  for (const hunk of hunks) {
-    const text = hunk.lines.map((line) => MARKERS[line.kind] + line.text).join('\n');
+  for (const [index, hunk] of hunks.entries()) {
+    const text = rawLines[index]!.join('\n');
     const base = `${hash(text)}-${text.length.toString(36)}`;
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
@@ -27,6 +26,7 @@ function addFingerprints(hunks: Hunk[]): void {
 /** Parses the hunks of one file's unified diff. Anything before the first `@@` is ignored. */
 export function parsePatch(patch: string): Hunk[] {
   const hunks: Hunk[] = [];
+  const rawLines: string[][] = [];
   let hunk: Hunk | undefined;
   let oldNumber = 0;
   let newNumber = 0;
@@ -37,6 +37,7 @@ export function parsePatch(patch: string): Hunk[] {
     if (hunk && raw.startsWith('\\')) {
       const last = hunk.lines.at(-1);
       if (last) last.noNewlineAtEnd = true;
+      rawLines.at(-1)!.push('\\');
       continue;
     }
 
@@ -49,6 +50,7 @@ export function parsePatch(patch: string): Hunk[] {
         newNumber: raw[0] === '-' ? null : newNumber++,
       };
       hunk.lines.push(line);
+      rawLines.at(-1)!.push(raw);
       continue;
     }
 
@@ -68,9 +70,10 @@ export function parsePatch(patch: string): Hunk[] {
     oldEnd = oldNumber + hunk.oldLines;
     newEnd = newNumber + hunk.newLines;
     hunks.push(hunk);
+    rawLines.push([]);
   }
 
-  addFingerprints(hunks);
+  addFingerprints(hunks, rawLines);
   return hunks;
 }
 

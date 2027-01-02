@@ -150,7 +150,7 @@ kbd {
   gap: 0.5rem;
 }
 
-.entry input {
+.entry-row input {
   flex: 1 1 16rem;
   min-width: 0;
   min-height: 2.75rem;
@@ -160,12 +160,12 @@ kbd {
   background: var(--wall);
 }
 
-.entry input::placeholder {
+.entry-row input::placeholder {
   color: var(--muted);
   opacity: 1;
 }
 
-.entry input[aria-invalid] {
+.entry-row input[aria-invalid] {
   border-color: var(--removed);
 }
 
@@ -176,6 +176,41 @@ kbd {
 
 .message--error {
   color: var(--removed);
+}
+
+.message:focus {
+  outline: none;
+}
+
+.message .entry-row {
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+  color: var(--text);
+}
+
+.token {
+  margin-top: 0.75rem;
+}
+
+.token summary {
+  padding-block: 0.5rem;
+  color: var(--muted);
+}
+
+.token p,
+.token form {
+  margin-top: 0.5rem;
+}
+
+.token label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.token-input {
+  -webkit-text-security: disc;
 }
 
 .room figcaption {
@@ -218,6 +253,20 @@ kbd {
   padding-top: 1.25rem;
   border-top: 1px solid var(--edge);
   color: var(--muted);
+}
+
+.loading {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 15vh, 8rem) 1rem;
+}
+
+.loading h1 {
+  font: 400 clamp(1.5rem, 5vw, 2.25rem) / 1.2 var(--serif);
+  overflow-wrap: anywhere;
 }
 
 /* Review */
@@ -346,14 +395,138 @@ progress::-moz-progress-bar {
   outline-offset: -2px;
 }
 
-.about {
+.about,
+.checks,
+.stray-threads {
   border-bottom: 1px solid var(--edge);
 }
 
-.about p {
+.about p,
+.checks p,
+.stray-threads > p {
   margin: 0 1rem 0.75rem;
   overflow-wrap: anywhere;
   font-size: 0.9rem;
+}
+
+.about .description {
+  max-height: 16rem;
+  margin: 0 1rem 0.75rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+}
+
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 1rem 1rem;
+}
+
+.notice {
+  color: var(--changed);
+}
+
+.stage .notice {
+  padding: 1rem 0.75rem 0;
+}
+
+.checks .group-count {
+  text-align: right;
+}
+
+.checks ul {
+  max-height: 16rem;
+  padding: 0 1rem 0.75rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.check-run {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.2rem 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.check-run span:last-child {
+  flex: none;
+}
+
+.tone--bad {
+  color: var(--removed);
+}
+
+.tone--open {
+  color: var(--changed);
+}
+
+.tone--good {
+  color: var(--added);
+}
+
+.tone--none {
+  color: var(--muted);
+}
+
+.thread {
+  margin: 0.5rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--brand);
+  border-radius: 6px;
+  background: var(--wall);
+  font: 0.875rem/1.5 var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.stage .file-threads .thread {
+  margin-inline: 0;
+  background: var(--room);
+}
+
+.thread > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--edge);
+  color: var(--muted);
+}
+
+.thread .outdated {
+  color: var(--changed);
+}
+
+.thread-path {
+  display: block;
+  padding: 0.4rem 0.75rem 0;
+}
+
+.comment {
+  padding: 0.5rem 0.75rem;
+}
+
+.comment + .comment {
+  border-top: 1px solid var(--edge);
+}
+
+.comment-meta time {
+  color: var(--muted);
+}
+
+.comment-body {
+  white-space: pre-wrap;
+}
+
+.file-threads h3 {
+  margin: 1.5rem 0 0;
+  font-size: 1rem;
 }
 
 .group-label {
@@ -366,6 +539,11 @@ progress::-moz-progress-bar {
   font-size: 0.8125rem;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+
+.group li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.75rem;
 }
 
 .group ul {
@@ -409,13 +587,19 @@ progress::-moz-progress-bar {
 }
 
 .entry-name,
-.entry-directory {
+.entry-directory,
+.entry-threads {
   display: block;
   overflow-wrap: anywhere;
 }
 
 .entry-directory {
   color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.entry-threads {
+  color: var(--brand);
   font-size: 0.8rem;
 }
 
@@ -602,6 +786,10 @@ h1:focus {
   padding-right: 0.75rem;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.more-lines {
+  margin: 0.75rem;
 }
 
 .line-note,

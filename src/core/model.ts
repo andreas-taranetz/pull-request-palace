@@ -36,7 +36,12 @@ export interface FileChange {
   deletions: number;
   /** Empty for binary files, pure renames, and patches the provider did not deliver. */
   hunks: Hunk[];
-  noPatchReason?: 'binary' | 'rename-only' | 'unavailable';
+  noPatchReason?:
+    'binary' | 'rename-only' | 'empty' | 'no-text-changes' | 'too-large' | 'unavailable';
+  /** True when the provider cut the patch off, so `hunks` does not show every change. */
+  patchTruncated?: boolean;
+  /** Link to this file's diff on its host, for files that can't be shown completely here. */
+  url?: string;
   /** Identifies the new content, e.g. a Git blob SHA. */
   contentId?: string;
 }
@@ -57,9 +62,12 @@ export interface Comment {
 export interface ReviewThread {
   id: string;
   path: string;
-  /** Absent when the thread is attached to the whole file or its position is outdated. */
+  /** Absent when the thread is attached to the whole file or is outdated. */
   position?: { side: 'old' | 'new'; line: number };
-  resolved: boolean;
+  /** True when the commented lines have changed since. */
+  outdated: boolean;
+  /** Absent when the provider does not tell. */
+  resolved?: boolean;
   comments: Comment[];
   url?: string;
 }
@@ -67,12 +75,22 @@ export interface ReviewThread {
 export interface Check {
   id: string;
   name: string;
-  status: 'queued' | 'running' | 'success' | 'failure' | 'neutral' | 'skipped' | 'cancelled';
+  status:
+    | 'queued'
+    | 'running'
+    | 'success'
+    | 'failure'
+    | 'timed-out'
+    | 'action-required'
+    | 'neutral'
+    | 'skipped'
+    | 'cancelled'
+    | 'stale';
   url?: string;
 }
 
 export interface ChangeSet {
-  /** Stable across new pushes and unique across providers, e.g. `github:owner/repo#1`. */
+  /** Stable across new pushes and unique across providers, e.g. `github:<repository id>#1`. */
   id: string;
   /** Human-readable reference, e.g. `owner/repo#1`. */
   reference: string;
@@ -86,8 +104,10 @@ export interface ChangeSet {
   /** Link to the original on its host. Absent for local or fictional change sets. */
   url?: string;
   files: FileChange[];
-  /** Set when the host did not return every changed file. */
-  truncated?: { reportedFileCount: number };
+  /** The host's own totals. They exceed `files` when it did not return every changed file. */
+  totals?: { files: number; additions: number; deletions: number };
   threads: ReviewThread[];
   checks: Check[];
+  /** Explains, per optional part, why it is missing or incomplete. */
+  incomplete?: { threads?: string; checks?: string };
 }
