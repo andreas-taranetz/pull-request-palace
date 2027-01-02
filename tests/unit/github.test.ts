@@ -374,10 +374,13 @@ describe('mapThreads', () => {
   });
 
   it('hides HTML comments, except in code', () => {
-    const body = 'Use <!-- hidden -->`<!-- a -->`:\r\n```html\r\n<!-- b -->\r\n```';
-    expect(mapThreads([comment(1, { body })])[0]!.comments[0]!.body).toBe(
-      'Use `<!-- a -->`:\n```html\n<!-- b -->\n```',
-    );
+    const code = [
+      'Use `<!-- a -->` or ``<!-- b -->``:',
+      '```html\n<!-- c -->\n```',
+      '    <!-- d -->',
+    ].join('\n\n');
+    const body = `<!-- hidden\nhint -->\n${code}\n\n<!-- hidden -->`.replaceAll('\n', '\r\n');
+    expect(mapThreads([comment(1, { body })])[0]!.comments[0]!.body).toBe(code);
   });
 
   it('drops links that are not web addresses', () => {

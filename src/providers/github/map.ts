@@ -21,12 +21,15 @@ const webUrl = (url: string | null | undefined): { url?: string } =>
 const mapActor = (user: PullRequestResponse['user']): Actor =>
   user ? { name: user.login, ...webUrl(user.html_url) } : { name: 'ghost' };
 
-/** HTML comments come from pull request templates. Inside code they are content and stay. */
+/**
+ * Hides HTML comments that start a line, as in pull request templates. All others can be part of
+ * a code example, so they stay, as does everything in a fenced code block.
+ */
 const cleanText = (text: string | null): string =>
   (text ?? '')
     .replace(/\r\n/g, '\n')
-    .replace(/(`{3,}|~{3,}|`)[\s\S]*?\1|<!--[\s\S]*?-->/g, (match) =>
-      match.startsWith('<!--') ? '' : match,
+    .replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1|^ {0,3}<!--[\s\S]*?-->/gm, (match, fence) =>
+      fence ? match : '',
     )
     .trim();
 
