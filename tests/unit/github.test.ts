@@ -7,6 +7,7 @@ import {
   mapPullRequest,
   mapStatus,
   mapThreads,
+  mapWorkflowRuns,
 } from '../../src/providers/github/map';
 import type { FileResponse } from '../../src/providers/github/responses';
 import { LoadError } from '../../src/providers/provider';
@@ -20,6 +21,7 @@ import {
   HEAD_SHA,
   pull,
   statuses,
+  workflowRun,
 } from '../fixtures/github';
 
 const reference = { owner: 'octo-org', repo: 'uploader', number: 7 };
@@ -124,12 +126,39 @@ describe('GitHub provider', () => {
       server({
         '/comments': () => new TypeError('Failed to fetch'),
         '/check-runs': () => failure(403, {}, 'Resource not accessible by personal access token'),
+        '/actions/runs': () => failure(403),
       }),
       'github_pat_secret',
     );
     expect(changeSet.files).toHaveLength(4);
     expect(changeSet.incomplete?.threads).toContain('couldn’t be loaded');
-    expect(changeSet.incomplete?.checks).toContain('fine-grained tokens');
+    expect(changeSet.incomplete?.checks).toContain('read access to Actions');
+  });
+
+  it('falls back to workflow runs when the token can’t read check runs', async () => {
+    const fetchFn = server({
+      '/check-runs': () => failure(403),
+      '/actions/runs': (url) => {
+        expect(url.searchParams.get('head_sha')).toBe(HEAD_SHA);
+        expect(url.searchParams.get('per_page')).toBe('100');
+        return json({ total_count: 1, workflow_runs: [workflowRun(5, { conclusion: 'failure' })] });
+      },
+    });
+    const { checks, incomplete } = await load(fetchFn, 'github_pat_secret');
+    expect(checks[0]).toMatchObject({ id: 'workflow:5', status: 'failure' });
+    expect(checks).toHaveLength(1 + statuses.length);
+    expect(incomplete?.checks).toContain('other than GitHub Actions');
+  });
+
+  it.each([
+    ['without a token', null, () => failure(403)],
+    ['at the rate limit', 'github_pat_secret', () => failure(429)],
+  ])('does not ask for workflow runs %s', async (_, token, reply) => {
+    // The server throws on any request it has no answer for.
+    const fetchFn = server({ '/check-runs': reply });
+    const { checks } = await load(fetchFn, token);
+    expect(checks).toHaveLength(statuses.length);
+    expect(fetchFn.mock.calls.some(([url]) => String(url).includes('/actions/'))).toBe(false);
   });
 
   it('keeps check runs when only the commit statuses are missing', async () => {
@@ -401,6 +430,22 @@ describe('mapStatus', () => {
   it('uses a separate ID namespace from check runs', () => {
     expect(mapStatus(statuses[0]!).id).toBe('status:20');
     expect(mapCheck(checkRun('a', 'success', { id: 20 })).id).toBe('check:20');
+  });
+});
+
+describe('mapWorkflowRuns', () => {
+  it('keeps the newest run per workflow and trigger', () => {
+    const checks = mapWorkflowRuns([
+      workflowRun(9, { status: 'in_progress', conclusion: null }),
+      workflowRun(8, { conclusion: 'failure' }),
+      workflowRun(7, { event: 'push' }),
+      workflowRun(6, { workflow_id: 2, name: null, path: '.github/workflows/x.yml' }),
+    ]);
+    expect(checks.map(({ name, status }) => [name, status])).toEqual([
+      ['CI (pull_request)', 'running'],
+      ['CI (push)', 'success'],
+      ['.github/workflows/x.yml (pull_request)', 'success'],
+    ]);
   });
 });
 

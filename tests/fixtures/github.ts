@@ -4,6 +4,7 @@ import type {
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
+  WorkflowRunResponse,
 } from '../../src/providers/github/responses';
 
 /** Responses in the shape GitHub's REST API returns, reduced to the fields that are used. */
@@ -138,3 +139,18 @@ export const checkRuns: CheckRunResponse[] = [
   checkRun('e2e', 'failure'),
   checkRun('deploy', null),
 ];
+
+export const workflowRun = (
+  id: number,
+  overrides: Partial<WorkflowRunResponse> = {},
+): WorkflowRunResponse => ({
+  id,
+  workflow_id: 1,
+  name: 'CI',
+  path: '.github/workflows/ci.yml',
+  event: 'pull_request',
+  status: 'completed',
+  conclusion: 'success',
+  html_url: `https://github.com/octo-org/uploader/actions/runs/${id}`,
+  ...overrides,
+});

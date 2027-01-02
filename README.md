@@ -25,9 +25,10 @@ A token is optional. It opens private pull requests and raises the limit. Create
 - Metadata
 - Contents
 - Pull requests
-- Commit statuses (for CI services that publish them instead of check runs)
+- Actions (optional, for GitHub Actions results)
+- Commit statuses (optional, for CI services that report this way)
 
-The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. GitHub doesn't let fine-grained tokens read check runs of private repositories, which include GitHub Actions results. Those pull requests open without them, and the app says so.
+The token stays in the browser tab (`sessionStorage`), is sent only to `api.github.com`, and is gone when you close the tab or choose **Clear token**. GitHub doesn't let fine-grained tokens read check runs of private repositories. There the app shows one result per GitHub Actions workflow instead, and checks from other apps can be missing.
 
 ### Limits
 

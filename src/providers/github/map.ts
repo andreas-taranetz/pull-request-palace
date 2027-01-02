@@ -6,6 +6,7 @@ import type {
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
+  WorkflowRunResponse,
 } from './responses';
 
 /** Git's ID for an empty file, in SHA-1 and SHA-256 repositories. */
@@ -156,3 +157,16 @@ export const mapCheck = (run: CheckRunResponse): Check => ({
         : 'queued',
   ...webUrl(run.html_url),
 });
+
+/** Keeps the newest run per workflow and trigger, as older ones are superseded. */
+export function mapWorkflowRuns(runs: WorkflowRunResponse[]): Check[] {
+  const latest = new Map<string, WorkflowRunResponse>();
+  for (const run of runs) {
+    const key = `${run.workflow_id}:${run.event}`;
+    if (!latest.has(key)) latest.set(key, run);
+  }
+  return [...latest.values()].map((run) => ({
+    ...mapCheck({ ...run, name: `${run.name ?? run.path} (${run.event})` }),
+    id: `workflow:${run.id}`,
+  }));
+}

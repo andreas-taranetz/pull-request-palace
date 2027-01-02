@@ -1,6 +1,7 @@
+import type { Check } from '../../core/model';
 import { LoadError, type ChangeSetProvider } from '../provider';
 import { createGitHubApi } from './api';
-import { mapCheck, mapFile, mapPullRequest, mapStatus, mapThreads } from './map';
+import { mapCheck, mapFile, mapPullRequest, mapStatus, mapThreads, mapWorkflowRuns } from './map';
 import type { PullRequestReference } from './reference';
 import type {
   CheckRunsResponse,
@@ -8,6 +9,7 @@ import type {
   FileResponse,
   PullRequestResponse,
   ReviewCommentResponse,
+  WorkflowRunsResponse,
 } from './responses';
 
 /** GitHub addresses a file's diff by the SHA-256 of its path. */
@@ -42,12 +44,60 @@ export function createGitHubProvider(
 
   const explain =
     (what: string, forbidden: string) =>
-    ({ kind }: LoadError): string => {
-      if (kind === 'rate-limit')
+    (error: LoadError): string => {
+      if (error.kind === 'rate-limit')
         return `GitHub’s request limit was reached before the ${what} loaded.`;
-      if (getToken() && (kind === 'forbidden' || kind === 'not-found')) return forbidden;
+      if (isForbidden(error)) return forbidden;
       return `The ${what} couldn’t be loaded. Reload the page to try again.`;
     };
+
+  const isForbidden = ({ kind }: LoadError): boolean =>
+    getToken() !== null && (kind === 'forbidden' || kind === 'not-found');
+
+  /**
+   * Fine-grained tokens can't read check runs of private repositories, whatever their
+   * permissions. They can read workflow runs, which cover GitHub Actions but no other app.
+   */
+  async function loadCheckRuns(
+    repository: string,
+    sha: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: Check[]; problem?: string }> {
+    let refused = false;
+    const runs = await optional(
+      api.getAll(
+        `${repository}/commits/${sha}/check-runs`,
+        (page: CheckRunsResponse) => page.check_runs,
+        signal,
+      ),
+      (error) => {
+        refused = isForbidden(error);
+        return explain('check runs', '')(error);
+      },
+    );
+    if (!refused) return { ...runs, items: runs.items.map(mapCheck) };
+
+    const workflows = await optional(
+      api.getAll(
+        `${repository}/actions/runs?head_sha=${sha}`,
+        (page: WorkflowRunsResponse) => page.workflow_runs,
+        signal,
+      ),
+      explain(
+        'GitHub Actions results',
+        'To see GitHub Actions results, the access token needs read access to Actions.',
+      ),
+    );
+    return {
+      items: mapWorkflowRuns(workflows.items),
+      problem: [
+        workflows.problem,
+        'Checks from apps other than GitHub Actions may be missing, because GitHub doesn’t let fine-grained tokens read them in private repositories.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  }
 
   return {
     id: 'github',
@@ -68,17 +118,7 @@ export function createGitHubProvider(
           api.getAll(`${pullPath}/comments`, (page: ReviewCommentResponse[]) => page, signal),
           explain('comments', 'The access token may not read the comments.'),
         ),
-        optional(
-          api.getAll(
-            `${repository}/commits/${pull.head.sha}/check-runs`,
-            (page: CheckRunsResponse) => page.check_runs,
-            signal,
-          ),
-          explain(
-            'check runs',
-            'GitHub doesn’t let fine-grained tokens read check runs of private repositories, which include GitHub Actions results.',
-          ),
-        ),
+        loadCheckRuns(repository, pull.head.sha, signal),
         optional(
           api.getAll(
             `${repository}/commits/${pull.head.sha}/status`,
@@ -102,7 +142,7 @@ export function createGitHubProvider(
         ...changeSet,
         files: mappedFiles,
         threads: mapThreads(comments.items),
-        checks: [...runs.items.map(mapCheck), ...statuses.items.map(mapStatus)],
+        checks: [...runs.items, ...statuses.items.map(mapStatus)],
         incomplete: {
           ...(comments.problem && { threads: comments.problem }),
           ...(runs.problem || statuses.problem

@@ -52,7 +52,7 @@ export function createTokenForm({ tokens, open, onChange }: TokenFormOptions): H
         'https://github.com/settings/personal-access-tokens/new',
         'create a fine-grained token',
       ),
-      ' for the repository with read access to Metadata, Contents, Pull requests and Commit statuses. It stays in this browser tab, is sent only to api.github.com, and is gone when you close the tab.',
+      ' for the repository with read access to Metadata, Contents, Pull requests, Actions and Commit statuses. It stays in this browser tab, is sent only to api.github.com, and is gone when you close the tab.',
     ),
     h(
       'form',

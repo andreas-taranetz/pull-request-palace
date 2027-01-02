@@ -84,7 +84,8 @@ export function createGitHubApi(
   return {
     get: async <T>(path: string, signal?: AbortSignal) => (await request<T>(path, signal)).body,
     async getAll<T, Item>(path: string, items: (page: T) => Item[], signal?: AbortSignal) {
-      const page = (number: number) => request<T>(`${path}?per_page=100&page=${number}`, signal);
+      const query = `${path.includes('?') ? '&' : '?'}per_page=100`;
+      const page = (number: number) => request<T>(`${path}${query}&page=${number}`, signal);
       const first = await page(1);
       const last = lastPage(first.response);
       const rest = await Promise.all(

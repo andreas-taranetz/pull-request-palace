@@ -75,6 +75,22 @@ export interface CombinedStatusResponse {
   statuses: CommitStatusResponse[];
 }
 
+export interface WorkflowRunResponse {
+  id: number;
+  workflow_id: number;
+  name: string | null;
+  path: string;
+  event: string;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+}
+
+export interface WorkflowRunsResponse {
+  /** Newest first. */
+  workflow_runs: WorkflowRunResponse[];
+}
+
 export interface CheckRunsResponse {
   total_count: number;
   check_runs: CheckRunResponse[];
