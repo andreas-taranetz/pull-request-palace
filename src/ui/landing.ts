@@ -104,7 +104,8 @@ export function createLanding(options: LandingOptions): HTMLElement {
         tokens,
         open: failed?.problem.tokenHelps ?? false,
         onChange: () => {
-          if (failed) onRetry();
+          // Retrying would discard a link that was typed in the meantime.
+          if (failed && input.value === options.input) onRetry();
         },
       }),
     ),

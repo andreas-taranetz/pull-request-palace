@@ -228,6 +228,17 @@ test('a private pull request asks for a token, which stays in this tab', async (
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
 
+test('saving a token keeps a link that was corrected in the meantime', async ({ page }) => {
+  await mockGitHub(page, { reply: replyWith(404) });
+  await page.goto(SHARE_LINK);
+  await expect(message(page)).toContainText('not found');
+  await linkField(page).fill('octo-org/uploader#8');
+  await tokenField(page).fill(TOKEN);
+  await page.getByRole('button', { name: 'Use token' }).click();
+  await expect(page.locator('#token-status')).toContainText('in use');
+  await expect(linkField(page)).toHaveValue('octo-org/uploader#8');
+});
+
 test('explains a lost connection, and the demo still works', async ({ page }) => {
   await mockGitHub(page, { reply: (route) => route.abort() });
   await page.goto(SHARE_LINK);
